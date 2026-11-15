@@ -46,6 +46,14 @@ jobs:
             tests/GroupMatchingTest.java
           java -cp /tmp/busrelay-tests org.busrelay.GroupMatchingTest
 
+      - name: Test Slack message formatting
+        run: |
+          mkdir -p /tmp/busrelay-slack-tests
+          javac -d /tmp/busrelay-slack-tests \
+            app/src/main/java/org/busrelay/SlackMessageFormatter.java \
+            tests/SlackMessageFormatterTest.java
+          java -cp /tmp/busrelay-slack-tests org.busrelay.SlackMessageFormatterTest
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 

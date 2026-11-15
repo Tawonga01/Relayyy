@@ -77,8 +77,11 @@ public final class DeliveryJob extends JobService {
             con.setRequestMethod("POST");
             con.setDoOutput(true);
             con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            con.setRequestProperty("User-Agent", "BusRelay/0.1");
-            byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+            con.setRequestProperty("User-Agent", "BusRelay/0.4");
+            // Convert the queued event only for Slack endpoints. The queued JSON
+            // remains unchanged, so other webhook receivers see the raw event.
+            String outgoing = SlackWebhookAdapter.prepare(endpoint, payload);
+            byte[] bytes = outgoing.getBytes(StandardCharsets.UTF_8);
             con.setFixedLengthStreamingMode(bytes.length);
             try (OutputStream os = con.getOutputStream()) { os.write(bytes); }
             int status = con.getResponseCode();

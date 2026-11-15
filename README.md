@@ -1,6 +1,6 @@
 # Bus Relay — Android WhatsApp-to-HTTPS relay
 
-**Current version:** 0.3.0 (versionCode 3)  
+**Current version:** 0.4.0 (versionCode 4)  
 **Status:** Experimental prototype; user-reported working on a Xiaomi Redmi Note 9 (November 15, 2026).  
 **Repository:** Private, standalone implementation. Not dependent on the original notification-relay-webhook project.
 
@@ -13,13 +13,13 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
 - [Operation, privacy, limitations, and troubleshooting](docs/OPERATIONS_AND_LIMITATIONS.md)
 - [Development and field-test record](docs/PROJECT_RECORD.md)
 
-## Capabilities in v0.3
+## Capabilities in v0.4
 
 - Multiple selected WhatsApp groups, with **one exact group name per line**.
 - Tries to identify selected groups from conversation titles or supported notification-title formats.
 - Parses every available Android MessagingStyle entry within a matched notification; falls back to notification text lines or text when necessary.
 - On a new WhatsApp notification-stack summary, rechecks currently active individual WhatsApp notifications for matches.
-- Sends an individual JSON POST with the group, sender when available, text, timestamp, timestamp provenance, and a deduplication identifier.
+- Sends an individual JSON POST with group, sender when available, text, timestamp provenance, and event ID. For Slack Incoming Webhooks, automatically formats those fields into the visible Slack message and appends the original JSON for later extraction. Other HTTPS receivers still get unchanged JSON.
 - Stores undelivered events in a local SQLite queue and uses Android JobScheduler to retry on network availability.
 - Provides a synthetic webhook test button and simple status/counter display.
 - Optional notification clearing after verified webhook delivery (best left OFF while testing).
@@ -36,7 +36,7 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
    .\adb.exe shell dumpsys package org.busrelay | findstr /i "versionCode versionName"
    ```
    
-   For v0.3, expect `versionCode=3` and `versionName=0.3.0`.
+   For v0.4, expect `versionCode=4` and `versionName=0.4.0`.
 3. In Bus Relay, enter the **exact WhatsApp group names (one per line)** and a **HTTPS webhook URL**. Switch forwarding ON, keep clearing OFF, and tap **Save settings**.
 4. Grant **Notification Access** to Bus Relay and verify it reads **Granted**.
 5. Send a dummy webhook first, then send several different test messages to the selected groups with WhatsApp in the background. Check the POST requests at the endpoint.
@@ -56,3 +56,7 @@ The GitHub Actions workflow uses JDK 17, Android SDK 35, Gradle 8.9 / Android Gr
 Debug builds from different GitHub-hosted runners can have **different signing keys**, preventing in-place upgrades. A stable signing strategy is a future task; reinstalling removes local Bus Relay settings and the queue.
 
 See the [project record](docs/PROJECT_RECORD.md) for the issues encountered and what was verified on the Redmi.
+
+## Slack v0.4
+
+Paste an incoming webhook URL starting with `https://hooks.slack.com/services/` into Bus Relay and save. Slack messages will show group, sender, message time (UTC), time source, capture time, event ID, message text, and a marked original JSON copy. Slack Free is primarily a collaboration inbox with limited searchable history and message retention; **do not rely on it as your sole permanent archive for analysis**. Protect the webhook URL as a credential; anyone who has it can post to the channel. If the time source is a notification fallback, it is not a verified WhatsApp sent time.

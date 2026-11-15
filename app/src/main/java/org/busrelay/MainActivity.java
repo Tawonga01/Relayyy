@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
         int padding = dp(18);
         root.setPadding(padding, padding, padding, padding);
         scroll.addView(root);
-        root.addView(label("Bus Relay · v0.3", 22));
+        root.addView(label("Bus Relay · v0.4", 22));
         root.addView(label("Selected WhatsApp groups → HTTPS webhook", 14));
         root.addView(label("WhatsApp group names — one exact name per line", 16));
         groupsField = new EditText(this);
@@ -77,6 +77,7 @@ public final class MainActivity extends Activity {
         refresh.setOnClickListener(v -> refreshStatus());
         statusView = label("", 14);
         root.addView(statusView);
+        root.addView(label("Slack webhook addresses automatically display group, sender, timestamps, and the original JSON. Other HTTPS webhooks receive the original JSON unchanged.", 12));
         root.addView(label("sent_at is UTC (Z). Check time_source: messaging_style is the message timestamp exposed by WhatsApp; notification_when and notification_post_time are notification timestamps, not verified send times.", 12));
         root.addView(label("Webhook.site is a third-party service. Test with dummy groups only before forwarding private messages.", 12));
         setContentView(scroll);
