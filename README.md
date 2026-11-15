@@ -1,23 +1,58 @@
-# Bus Relay (Android) — v0.3
+# Bus Relay — Android WhatsApp-to-HTTPS relay
 
-Standalone independent WhatsApp notification → HTTPS webhook relay.
+**Current version:** 0.3.0 (versionCode 3)  
+**Status:** Experimental prototype; user-reported working on a Xiaomi Redmi Note 9 (November 15, 2026).  
+**Repository:** Private, standalone implementation. Not dependent on the original notification-relay-webhook project.
 
-## Changes from v0.2
-- Recheck active individual WhatsApp notifications when stacked summaries update.
-- Recheck active child notifications on Android notification ranking/grouping updates.
-- Match exact group conversation names, sender @ group, sender (group), and unread-count titles.
-- Keep a short-lived association only for the same notification key AND verified sender title.
-- Forget the association when a notification is removed; do not retain a notification identity log.
-- Test group-title matching and prevent routing unrelated WhatsApp chats.
+Bus Relay watches **Android notifications from WhatsApp**, selects notifications identifiable as belonging to specifically named WhatsApp groups, and sends exposed message details as JSON to an **HTTPS webhook**. It does **not** read WhatsApp's chat database or WhatsApp messages directly inside the app.
 
-Multiple groups and JSON sent_at, time_source, and message_time_ms remain available.
+## Documentation
 
-## Limitations and privacy
-Android Notification Access does not permit reading WhatsApp chat history. If WhatsApp exposes only a generic cross-chat summary, without a readable per-group notification, Bus Relay intentionally declines to forward it because group identity cannot be established safely.
-Notification-based capture cannot guarantee every new message. Use a test group and keep clearing OFF.
-System notification access is sensitive. Webhook.site is a third-party server; do not forward real private chats while testing.
+- [Install and configure on a Redmi Note 9 / Windows PC](docs/INSTALL_AND_CONFIGURE.md)
+- [Webhook JSON contract and example](docs/WEBHOOK_JSON.md)
+- [Operation, privacy, limitations, and troubleshooting](docs/OPERATIONS_AND_LIMITATIONS.md)
+- [Development and field-test record](docs/PROJECT_RECORD.md)
 
-## Upgrade
-Download the latest successful APK artifact from GitHub Actions; extract app-debug.apk.
-Install on Windows using ADB: .\adb.exe install -r .\app-debug.apk.
-GitHub-hosted builds may use different debug signing keys. INSTALL_FAILED_UPDATE_INCOMPATIBLE requires a matching signing key or reinstall, which wipes Bus Relay settings and pending queue. Save settings before uninstalling.
+## Capabilities in v0.3
+
+- Multiple selected WhatsApp groups, with **one exact group name per line**.
+- Tries to identify selected groups from conversation titles or supported notification-title formats.
+- Parses every available Android MessagingStyle entry within a matched notification; falls back to notification text lines or text when necessary.
+- On a new WhatsApp notification-stack summary, rechecks currently active individual WhatsApp notifications for matches.
+- Sends an individual JSON POST with the group, sender when available, text, timestamp, timestamp provenance, and a deduplication identifier.
+- Stores undelivered events in a local SQLite queue and uses Android JobScheduler to retry on network availability.
+- Provides a synthetic webhook test button and simple status/counter display.
+- Optional notification clearing after verified webhook delivery (best left OFF while testing).
+
+**Important distinction:** This revision responds to posted notification updates and group-summary updates. The repository also contains a group-routing cache and automated matcher tests, but the current notification listener **does not invoke the route cache or an Android notification-ranking-update callback**. Those should not be described as active features.
+
+## Quick start
+
+1. Download **the APK artifact from the latest successful GitHub Actions build**, extract the ZIP and locate `app-debug.apk`. GitHub retains the artifact for **7 days** per the workflow.
+2. On your trusted Windows computer, connect your Redmi Note 9 with USB debugging enabled. In the folder holding `adb.exe` and the APK, run:
+   
+   ```powershell
+   .\adb.exe install -r .\app-debug.apk
+   .\adb.exe shell dumpsys package org.busrelay | findstr /i "versionCode versionName"
+   ```
+   
+   For v0.3, expect `versionCode=3` and `versionName=0.3.0`.
+3. In Bus Relay, enter the **exact WhatsApp group names (one per line)** and a **HTTPS webhook URL**. Switch forwarding ON, keep clearing OFF, and tap **Save settings**.
+4. Grant **Notification Access** to Bus Relay and verify it reads **Granted**.
+5. Send a dummy webhook first, then send several different test messages to the selected groups with WhatsApp in the background. Check the POST requests at the endpoint.
+
+If installation reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, consult the [installation guide](docs/INSTALL_AND_CONFIGURE.md) before uninstalling anything.
+
+## Security and scope
+
+Android's Notification Access is **system-wide** even though Bus Relay filters messages in app code. Keep the phone secure, protect the webhook URL, and avoid sending private or passenger data to temporary test endpoints. The app enforces HTTPS, disables Android backup, and exposes no LAN HTTP server, but it **does not implement webhook request authentication beyond the configured HTTPS URL**.
+
+**Do not treat this notification-based integration as guaranteed message delivery.** WhatsApp and Android may omit, summarize, combine, or truncate notifications; especially when the chat is open or MIUI restricts background behavior. Unknown or unattributable group-summary notifications must not be forwarded as if they were from an allowed group.
+
+## Build details
+
+The GitHub Actions workflow uses JDK 17, Android SDK 35, Gradle 8.9 / Android Gradle Plugin 8.7.3, and `assembleDebug`. The app targets SDK 34 and supports Android 8.0+ (minSdk 26). CI runs group-title matching tests before producing the debug APK.
+
+Debug builds from different GitHub-hosted runners can have **different signing keys**, preventing in-place upgrades. A stable signing strategy is a future task; reinstalling removes local Bus Relay settings and the queue.
+
+See the [project record](docs/PROJECT_RECORD.md) for the issues encountered and what was verified on the Redmi.
