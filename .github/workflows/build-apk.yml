@@ -1,8 +1,13 @@
 name: Build Bus Relay APK
+
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -10,21 +15,28 @@ jobs:
     steps:
       - name: Check out standalone source
         uses: actions/checkout@v4
+
       - name: Install JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Install Android platform 35
-        run: sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0'
+
+      # GitHub's Ubuntu runner already includes Android command-line tools.
+      # The setup-android action's obsolete 'tools' package fails on current SDKs.
+      - name: Install required Android SDK components
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
+
       - name: Publish APK
         uses: actions/upload-artifact@v4
         with:
