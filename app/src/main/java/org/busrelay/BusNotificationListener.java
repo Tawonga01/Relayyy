@@ -47,6 +47,14 @@ public final class BusNotificationListener extends NotificationListenerService {
         }
     }
 
+    private static String notificationTitle(StatusBarNotification sbn) {
+        if (sbn == null || sbn.getNotification() == null ||
+            sbn.getNotification().extras == null) return "";
+        CharSequence title = sbn.getNotification().extras.getCharSequence(
+            Notification.EXTRA_TITLE);
+        return title == null ? "" : title.toString().trim();
+    }
+
     private void captureMatching(StatusBarNotification sbn, List<String> groups) {
         String group = NotificationReader.matchingGroup(sbn, groups,
             RelayConfig.allowTitleFallback(this));

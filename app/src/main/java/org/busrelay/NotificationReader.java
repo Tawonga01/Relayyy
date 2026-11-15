@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /** Reads only exposed Android notification extras, not WhatsApp's chat database. */
@@ -62,27 +61,39 @@ final class NotificationReader {
         return "";
     }
 
-    /** Never match a summary notification or guess a group from message body text. */
+    /** Read group identities only from notification metadata, never message text. */
     static String matchingGroup(StatusBarNotification sbn, List<String> configured,
                                 boolean titleFallback) {
-        if (!isWhatsApp(sbn) || configured.isEmpty()) return null;
-        Notification notification = sbn.getNotification();
-        if (notification == null ||
-            (notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || sbn.isOngoing())
-            return null;
-
-        String conversation = str(notification.extras, Notification.EXTRA_CONVERSATION_TITLE);
-        if (!conversation.isEmpty()) return GroupNames.find(conversation, configured);
-        if (!titleFallback) return null;
-
-        String title = str(notification.extras, Notification.EXTRA_TITLE);
-        String direct = GroupNames.find(title, configured);
-        if (direct != null) return direct;
-        String lower = title.toLowerCase(Locale.ROOT);
-        for (String group : configured) {
-            if (lower.endsWith(" @ " + group.toLowerCase(Locale.ROOT))) return group;
+        if (!eligibleChild(sbn) || configured.isEmpty()) return null;
+        Bundle extras = sbn.getNotification().extras;
+        String conversation = str(extras, Notification.EXTRA_CONVERSATION_TITLE);
+        if (!conversation.isEmpty()) {
+            // An explicit but unrecognised conversation name must override any
+            // previously remembered group for the same notification key.
+            return GroupLabelMatcher.conversation(conversation, configured);
         }
-        return null;
+        if (!titleFallback) return null;
+        return GroupLabelMatcher.title(str(extras, Notification.EXTRA_TITLE), configured);
+    }
+
+    static boolean eligibleChild(StatusBarNotification sbn) {
+        if (!isWhatsApp(sbn)) return false;
+        Notification n = sbn.getNotification();
+        return n != null && (n.flags & Notification.FLAG_GROUP_SUMMARY) == 0 &&
+            !sbn.isOngoing();
+    }
+
+    static boolean conflictsWithRememberedGroup(StatusBarNotification sbn,
+                                               List<String> configured) {
+        if (!eligibleChild(sbn)) return true;
+        Bundle extras = sbn.getNotification().extras;
+        String conversation = str(extras, Notification.EXTRA_CONVERSATION_TITLE);
+        if (!conversation.isEmpty()) {
+            return GroupLabelMatcher.conversation(conversation, configured) == null;
+        }
+        String title = str(extras, Notification.EXTRA_TITLE);
+        return GroupLabelMatcher.hasExplicitDifferentTitle(title) &&
+            GroupLabelMatcher.title(title, configured) == null;
     }
 
     static String signature(StatusBarNotification sbn) {

@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
         int padding = dp(18);
         root.setPadding(padding, padding, padding, padding);
         scroll.addView(root);
-        root.addView(label("Bus Relay · v0.2", 22));
+        root.addView(label("Bus Relay · v0.3", 22));
         root.addView(label("Selected WhatsApp groups → HTTPS webhook", 14));
         root.addView(label("WhatsApp group names — one exact name per line", 16));
         groupsField = new EditText(this);

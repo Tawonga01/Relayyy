@@ -36,6 +36,16 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Test WhatsApp group matching and privacy rules
+        run: |
+          mkdir -p /tmp/busrelay-tests
+          javac -d /tmp/busrelay-tests \
+            app/src/main/java/org/busrelay/GroupNames.java \
+            app/src/main/java/org/busrelay/GroupLabelMatcher.java \
+            app/src/main/java/org/busrelay/GroupRouteCache.java \
+            tests/GroupMatchingTest.java
+          java -cp /tmp/busrelay-tests org.busrelay.GroupMatchingTest
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
