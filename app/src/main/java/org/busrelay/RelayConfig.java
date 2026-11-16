@@ -13,6 +13,7 @@ final class RelayConfig {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
     static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
+    static boolean keepAlive(Context c) { return prefs(c).getBoolean("keep_alive", true); }
     static boolean clearAfterSend(Context c) { return prefs(c).getBoolean("clear", false); }
     static boolean allowTitleFallback(Context c) {
         return prefs(c).getBoolean("title_fallback", true);
@@ -36,9 +37,10 @@ final class RelayConfig {
     }
 
     static void save(Context c, String groups, String endpoint, boolean enabled,
-                     boolean clear, boolean titleFallback) {
+                     boolean clear, boolean titleFallback, boolean keepAlive) {
         prefs(c).edit().putString("groups", groups.trim()).remove("group")
             .putString("endpoint", endpoint.trim()).putBoolean("enabled", enabled)
+            .putBoolean("keep_alive", keepAlive)
             .putBoolean("clear", clear).putBoolean("title_fallback", titleFallback).apply();
     }
 
