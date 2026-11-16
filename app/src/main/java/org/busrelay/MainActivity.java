@@ -20,7 +20,7 @@ import java.util.Date;
 
 public final class MainActivity extends Activity {
     private EditText groupsField, urlField;
-    private Switch enabledSwitch, clearSwitch, titleFallbackSwitch;
+    private Switch enabledSwitch, clearSwitch, titleFallbackSwitch, keepAliveSwitch;
     private TextView statusView;
 
     @Override public void onCreate(Bundle state) {
@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
         int padding = dp(18);
         root.setPadding(padding, padding, padding, padding);
         scroll.addView(root);
-        root.addView(label("Bus Relay · v0.4", 22));
+        root.addView(label("Bus Relay · v0.5", 22));
         root.addView(label("Selected WhatsApp groups → HTTPS webhook", 14));
         root.addView(label("WhatsApp group names — one exact name per line", 16));
         groupsField = new EditText(this);
@@ -66,6 +66,12 @@ public final class MainActivity extends Activity {
         root.addView(clearSwitch);
         root.addView(label("Leave clearing OFF until several consecutive messages have worked.", 12));
 
+        keepAliveSwitch = new Switch(this);
+        keepAliveSwitch.setText("Keep Bus Relay running (persistent notification)");
+        keepAliveSwitch.setChecked(RelayConfig.keepAlive(this));
+        root.addView(keepAliveSwitch);
+        root.addView(label("Recommended for Xiaomi: keeps a visible ongoing service while forwarding is enabled. Uses some extra battery; Android may still restrict background operation.", 12));
+
         Button save = button("Save settings", root);
         save.setOnClickListener(v -> saveSettings());
         Button access = button("Grant / check notification access", root);
@@ -82,6 +88,11 @@ public final class MainActivity extends Activity {
         root.addView(label("Webhook.site is a third-party service. Test with dummy groups only before forwarding private messages.", 12));
         setContentView(scroll);
         refreshStatus();
+        if (RelayConfig.enabled(this)) {
+            ListenerRecoveryJob.schedule(this);
+            RelayKeepAliveService.startIfEnabled(this);
+            BusNotificationListener.recoverOrScan(this);
+        }
     }
 
     private TextView label(String text, int sp) {
@@ -113,8 +124,13 @@ public final class MainActivity extends Activity {
             return;
         }
         RelayConfig.save(this, groups, url, enabledSwitch.isChecked(),
-            clearSwitch.isChecked(), titleFallbackSwitch.isChecked());
-        if (RelayConfig.enabled(this)) DeliveryJob.schedule(this);
+            clearSwitch.isChecked(), titleFallbackSwitch.isChecked(), keepAliveSwitch.isChecked());
+        ListenerRecoveryJob.schedule(this);
+        RelayKeepAliveService.startIfEnabled(this);
+        if (RelayConfig.enabled(this)) {
+            DeliveryJob.schedule(this);
+            BusNotificationListener.recoverOrScan(this);
+        }
         Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show();
         refreshStatus();
     }
