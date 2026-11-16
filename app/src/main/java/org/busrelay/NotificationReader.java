@@ -38,7 +38,8 @@ final class NotificationReader {
     }
 
     static boolean isWhatsApp(StatusBarNotification sbn) {
-        return sbn != null && "com.whatsapp".equals(sbn.getPackageName());
+        return sbn != null && ("com.whatsapp".equals(sbn.getPackageName()) ||
+            "com.whatsapp.w4b".equals(sbn.getPackageName()));
     }
 
     private static String str(Bundle extras, String key) {
