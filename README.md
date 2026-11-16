@@ -1,6 +1,6 @@
 # Bus Relay — Android WhatsApp-to-HTTPS relay
 
-**Current version:** 0.4.0 (versionCode 4)  
+**Current version:** 0.5.0 (versionCode 5)  
 **Status:** Experimental prototype; user-reported working on a Xiaomi Redmi Note 9 (November 15, 2026).  
 **Repository:** Private, standalone implementation. Not dependent on the original notification-relay-webhook project.
 
@@ -13,7 +13,7 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
 - [Operation, privacy, limitations, and troubleshooting](docs/OPERATIONS_AND_LIMITATIONS.md)
 - [Development and field-test record](docs/PROJECT_RECORD.md)
 
-## Capabilities in v0.4
+## Capabilities in v0.5
 
 - Multiple selected WhatsApp groups, with **one exact group name per line**.
 - Tries to identify selected groups from conversation titles or supported notification-title formats.
@@ -23,6 +23,9 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
 - Stores undelivered events in a local SQLite queue and uses Android JobScheduler to retry on network availability.
 - Provides a synthetic webhook test button and simple status/counter display.
 - Optional notification clearing after verified webhook delivery (best left OFF while testing).
+- Automatic rebind attempt when the system disconnects notification access; scans currently visible selected WhatsApp notifications when listener reconnects.
+- Periodic JobScheduler recovery check (minimum 15 minutes, inexact) and boot/update rescheduling.
+- Optional ongoing foreground service (enabled by default) with a visible Bus Relay notification to improve background priority on Xiaomi. Requires user-enabled background operation; Android/MIUI may still restrict service starts.
 
 **Important distinction:** This revision responds to posted notification updates and group-summary updates. The repository also contains a group-routing cache and automated matcher tests, but the current notification listener **does not invoke the route cache or an Android notification-ranking-update callback**. Those should not be described as active features.
 
@@ -36,7 +39,7 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
    .\adb.exe shell dumpsys package org.busrelay | findstr /i "versionCode versionName"
    ```
    
-   For v0.4, expect `versionCode=4` and `versionName=0.4.0`.
+   For v0.5, expect `versionCode=5` and `versionName=0.5.0`.
 3. In Bus Relay, enter the **exact WhatsApp group names (one per line)** and a **HTTPS webhook URL**. Switch forwarding ON, keep clearing OFF, and tap **Save settings**.
 4. Grant **Notification Access** to Bus Relay and verify it reads **Granted**.
 5. Send a dummy webhook first, then send several different test messages to the selected groups with WhatsApp in the background. Check the POST requests at the endpoint.
@@ -60,3 +63,9 @@ See the [project record](docs/PROJECT_RECORD.md) for the issues encountered and 
 ## Slack v0.4
 
 Paste an incoming webhook URL starting with `https://hooks.slack.com/services/` into Bus Relay and save. Slack messages will show group, sender, message time (UTC), time source, capture time, event ID, message text, and a marked original JSON copy. Slack Free is primarily a collaboration inbox with limited searchable history and message retention; **do not rely on it as your sole permanent archive for analysis**. Protect the webhook URL as a credential; anyone who has it can post to the channel. If the time source is a notification fallback, it is not a verified WhatsApp sent time.
+
+## Reliability update in v0.5
+
+Bus Relay now asks Android to reconnect a disconnected notification listener, attempts to recover matching notifications still present in the shade, and requests recovery periodically. The optional `Keep Bus Relay running` switch starts a visible ongoing foreground service. A fresh WhatsApp notification is still required for notifications that have disappeared: neither recovery nor foreground execution can retrieve missing WhatsApp chat history. A scheduled recovery job can be delayed by Android power management; this is an improvement, not an uptime guarantee.
+
+**Update caution:** Save your group list and Slack webhook URL; check that there are no pending queued messages before uninstalling v0.4. GitHub-hosted debug APKs may not share a stable signing key, so `adb install -r` may fail. An uninstall loses app settings and the pending queue. After installation, recheck Notification Access and the ongoing service switch.
