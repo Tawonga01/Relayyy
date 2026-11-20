@@ -1,11 +1,19 @@
 package org.busrelay;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -13,80 +21,135 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
-import org.json.JSONObject;
+import java.net.URI;
 import java.text.DateFormat;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
+import org.json.JSONObject;
 
+/** Compact home screen; explicit editor for each group -> one HTTPS webhook. */
 public final class MainActivity extends Activity {
-    private EditText groupsField, urlField;
-    private Switch enabledSwitch, clearSwitch, titleFallbackSwitch, keepAliveSwitch;
-    private TextView statusView;
+    private static final int INK = Color.rgb(27, 40, 54);
+    private static final int MUTED = Color.rgb(93, 104, 118);
+    private static final int BG = Color.rgb(246, 248, 250);
+    private static final int ACCENT = Color.rgb(29, 105, 95);
+    private static final int LINE = Color.rgb(225, 231, 236);
 
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
+    private final List<RelayConfig.Route> routes = new ArrayList<>();
+    private LinearLayout routeList, advancedPanel;
+    private Switch enabledSwitch, titleFallbackSwitch, clearSwitch, keepAliveSwitch;
+    private TextView routeCount, statusView, detailView;
+    private Button advancedButton, saveButton;
+    private boolean dirty;
+
+    @Override public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        routes.addAll(RelayConfig.routes(this));
+
         ScrollView scroll = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int padding = dp(18);
-        root.setPadding(padding, padding, padding, padding);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BG);
+        LinearLayout root = column();
+        root.setPadding(dp(18), dp(20), dp(18), dp(28));
         scroll.addView(root);
-        root.addView(label("Bus Relay · v0.5", 22));
-        root.addView(label("Selected WhatsApp groups → HTTPS webhook", 14));
-        root.addView(label("WhatsApp group names — one exact name per line", 16));
-        groupsField = new EditText(this);
-        groupsField.setSingleLine(false);
-        groupsField.setMinLines(3);
-        groupsField.setMaxLines(10);
-        groupsField.setHint("Morning Bus Updates\nAfternoon Bus Updates");
-        groupsField.setText(RelayConfig.groupsText(this));
-        root.addView(groupsField);
 
-        root.addView(label("Webhook URL (HTTPS only)", 16));
-        urlField = new EditText(this);
-        urlField.setSingleLine(true);
-        urlField.setHint("https://webhook.site/your-unique-id");
-        urlField.setText(RelayConfig.endpoint(this));
-        root.addView(urlField);
+        root.addView(label("Bus Relay  ·  v0.6", 26, INK, true));
+        root.addView(label("Selected WhatsApp groups → their own webhooks", 13, MUTED, false));
+        addSpace(root, 14);
 
+        LinearLayout control = panel();
         enabledSwitch = new Switch(this);
-        enabledSwitch.setText("Forward notifications from selected WhatsApp groups");
+        enabledSwitch.setText("Forward bus updates");
+        enabledSwitch.setTextSize(16);
+        enabledSwitch.setTextColor(INK);
         enabledSwitch.setChecked(RelayConfig.enabled(this));
-        root.addView(enabledSwitch);
+        control.addView(enabledSwitch);
+        control.addView(label("Only notifications from the groups listed below.", 12, MUTED, false));
+        root.addView(control);
+        addSpace(root, 18);
 
+        LinearLayout header = row();
+        TextView routesTitle = label("Group destinations", 18, INK, true);
+        header.addView(routesTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        Button add = smallButton("+ Add group");
+        header.addView(add);
+        root.addView(header);
+        routeCount = label("", 12, MUTED, false);
+        root.addView(routeCount);
+        addSpace(root, 8);
+
+        routeList = column();
+        root.addView(routeList);
+
+        addSpace(root, 14);
+        saveButton = button("Save changes");
+        saveButton.setTextColor(Color.WHITE);
+        saveButton.setBackground(round(ACCENT, ACCENT, 11));
+        saveButton.setOnClickListener(v -> save());
+        root.addView(saveButton, new LinearLayout.LayoutParams(-1, dp(49)));
+
+        addSpace(root, 16);
+        LinearLayout connection = panel();
+        connection.addView(label("Connection", 15, INK, true));
+        statusView = label("", 13, MUTED, false);
+        connection.addView(statusView);
+        root.addView(connection);
+
+        addSpace(root, 12);
+        advancedButton = button("Advanced settings  ▾");
+        advancedButton.setTextColor(INK);
+        advancedButton.setBackground(round(Color.WHITE, LINE, 10));
+        root.addView(advancedButton, new LinearLayout.LayoutParams(-1, dp(45)));
+
+        advancedPanel = column();
+        advancedPanel.setVisibility(View.GONE);
+        LinearLayout advancedInner = panel();
         titleFallbackSwitch = new Switch(this);
-        titleFallbackSwitch.setText("Allow notification-title fallback for group matching");
+        titleFallbackSwitch.setText("Allow title fallback");
         titleFallbackSwitch.setChecked(RelayConfig.allowTitleFallback(this));
-        root.addView(titleFallbackSwitch);
-        root.addView(label("Fallback may match a contact with the same name as a selected group. Use distinctive group names.", 12));
+        advancedInner.addView(titleFallbackSwitch);
+        advancedInner.addView(label("Use if WhatsApp shows group names in notification titles.", 12, MUTED, false));
 
         clearSwitch = new Switch(this);
-        clearSwitch.setText("Clear matching notifications after successful delivery");
+        clearSwitch.setText("Clear delivered notifications");
         clearSwitch.setChecked(RelayConfig.clearAfterSend(this));
-        root.addView(clearSwitch);
-        root.addView(label("Leave clearing OFF until several consecutive messages have worked.", 12));
+        advancedInner.addView(clearSwitch);
+        advancedInner.addView(label("Recommended OFF while testing.", 12, MUTED, false));
 
         keepAliveSwitch = new Switch(this);
-        keepAliveSwitch.setText("Keep Bus Relay running (persistent notification)");
+        keepAliveSwitch.setText("Keep Bus Relay running");
         keepAliveSwitch.setChecked(RelayConfig.keepAlive(this));
-        root.addView(keepAliveSwitch);
-        root.addView(label("Recommended for Xiaomi: keeps a visible ongoing service while forwarding is enabled. Uses some extra battery; Android may still restrict background operation.", 12));
+        advancedInner.addView(keepAliveSwitch);
+        advancedInner.addView(label("Recommended ON for Xiaomi. Shows a persistent notification.", 12, MUTED, false));
 
-        Button save = button("Save settings", root);
-        save.setOnClickListener(v -> saveSettings());
-        Button access = button("Grant / check notification access", root);
-        access.setOnClickListener(v ->
-            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
-        Button test = button("Send DUMMY message to webhook", root);
-        test.setOnClickListener(v -> sendSynthetic());
-        Button refresh = button("Refresh diagnostics", root);
+        Button access = button("Open notification access settings");
+        access.setOnClickListener(v -> startActivity(
+            new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        advancedInner.addView(access);
+        Button refresh = button("Refresh status");
         refresh.setOnClickListener(v -> refreshStatus());
-        statusView = label("", 14);
-        root.addView(statusView);
-        root.addView(label("Slack webhook addresses automatically display group, sender, timestamps, and the original JSON. Other HTTPS webhooks receive the original JSON unchanged.", 12));
-        root.addView(label("sent_at is UTC (Z). Check time_source: messaging_style is the message timestamp exposed by WhatsApp; notification_when and notification_post_time are notification timestamps, not verified send times.", 12));
-        root.addView(label("Webhook.site is a third-party service. Test with dummy groups only before forwarding private messages.", 12));
+        advancedInner.addView(refresh);
+        detailView = label("", 12, MUTED, false);
+        advancedInner.addView(detailView);
+
+        advancedPanel.addView(advancedInner);
+        root.addView(advancedPanel);
+        advancedButton.setOnClickListener(v -> {
+            boolean expand = advancedPanel.getVisibility() != View.VISIBLE;
+            advancedPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
+            advancedButton.setText(expand ? "Advanced settings  ▴" : "Advanced settings  ▾");
+        });
+
+        add.setOnClickListener(v -> editRoute(-1));
+        enabledSwitch.setOnCheckedChangeListener((b, checked) -> markDirty());
+        titleFallbackSwitch.setOnCheckedChangeListener((b, checked) -> markDirty());
+        clearSwitch.setOnCheckedChangeListener((b, checked) -> markDirty());
+        keepAliveSwitch.setOnCheckedChangeListener((b, checked) -> markDirty());
+
         setContentView(scroll);
+        renderRoutes();
         refreshStatus();
         if (RelayConfig.enabled(this)) {
             ListenerRecoveryJob.schedule(this);
@@ -95,101 +158,256 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private TextView label(String text, int sp) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextSize(sp);
-        view.setPadding(0, dp(6), 0, dp(7));
-        return view;
+    private LinearLayout column() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        return v;
     }
-    private Button button(String text, LinearLayout root) {
-        Button button = new Button(this);
-        button.setText(text);
-        root.addView(button);
-        return button;
+    private LinearLayout row() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.HORIZONTAL);
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        return v;
     }
-    private int dp(int value) {
-        return (int)(getResources().getDisplayMetrics().density * value + 0.5f);
+    private LinearLayout panel() {
+        LinearLayout v = column();
+        v.setPadding(dp(15), dp(12), dp(15), dp(12));
+        v.setBackground(round(Color.WHITE, LINE, 12));
+        return v;
+    }
+    private GradientDrawable round(int fill, int stroke, int radius) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(fill);
+        bg.setCornerRadius(dp(radius));
+        bg.setStroke(dp(1), stroke);
+        return bg;
+    }
+    private TextView label(String text, int size, int color, boolean strong) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        if (strong) v.setTypeface(null, Typeface.BOLD);
+        v.setPadding(0, dp(4), 0, dp(4));
+        return v;
+    }
+    private Button button(String text) {
+        Button v = new Button(this);
+        v.setText(text);
+        v.setAllCaps(false);
+        return v;
+    }
+    private Button smallButton(String text) {
+        Button v = button(text);
+        v.setTextSize(13);
+        return v;
+    }
+    private int dp(int amount) {
+        return (int) (amount * getResources().getDisplayMetrics().density + 0.5f);
+    }
+    private void addSpace(LinearLayout root, int pixels) {
+        View v = new View(this);
+        root.addView(v, new LinearLayout.LayoutParams(1, dp(pixels)));
     }
 
-    private void saveSettings() {
-        String groups = groupsField.getText().toString().trim();
-        String url = urlField.getText().toString().trim();
-        if (enabledSwitch.isChecked() && GroupNames.parse(groups).isEmpty()) {
-            Toast.makeText(this, "Enter at least one exact group name", Toast.LENGTH_LONG).show();
+    private void renderRoutes() {
+        routeList.removeAllViews();
+        routeCount.setText(routes.size() + (routes.size() == 1 ? " group" : " groups") +
+            " configured. Every group requires its own HTTPS destination.");
+        if (routes.isEmpty()) {
+            LinearLayout empty = panel();
+            empty.addView(label("No groups configured", 15, MUTED, true));
+            empty.addView(label("Tap + Add group to choose a WhatsApp group and its webhook.", 13, MUTED, false));
+            routeList.addView(empty);
             return;
         }
-        if ((!url.isEmpty() || enabledSwitch.isChecked()) && !RelayConfig.validHttps(url)) {
-            Toast.makeText(this, "An HTTPS webhook URL is required", Toast.LENGTH_LONG).show();
+        for (int i = 0; i < routes.size(); i++) {
+            final int index = i;
+            RelayConfig.Route route = routes.get(i);
+            LinearLayout card = panel();
+            TextView name = label(route.group, 15, INK, true);
+            card.addView(name);
+            String host = "";
+            try { host = new URI(route.endpoint).getHost(); }
+            catch (Exception ignored) { }
+            card.addView(label(host == null || host.isEmpty() ?
+                "Webhook URL required" : "Destination: " + host, 12, MUTED, false));
+
+            LinearLayout actions = row();
+            Button edit = smallButton("Edit");
+            edit.setOnClickListener(v -> editRoute(index));
+            actions.addView(edit, new LinearLayout.LayoutParams(0, -2, 1));
+            Button test = smallButton("Send test");
+            test.setOnClickListener(v -> sendSynthetic(route));
+            actions.addView(test, new LinearLayout.LayoutParams(0, -2, 1));
+            card.addView(actions);
+
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.bottomMargin = dp(9);
+            routeList.addView(card, params);
+        }
+    }
+
+    private EditText input(String hint, String initial, boolean singleLine) {
+        EditText field = new EditText(this);
+        field.setTextSize(15);
+        field.setHint(hint);
+        field.setText(initial);
+        if (singleLine) {
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            field.setSingleLine(true);
+        } else {
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            field.setSingleLine(false);
+            field.setMinLines(2);
+            field.setMaxLines(3);
+        }
+        return field;
+    }
+
+    private void editRoute(int index) {
+        boolean creating = index < 0;
+        RelayConfig.Route current = creating ? new RelayConfig.Route("", "") : routes.get(index);
+        LinearLayout editor = column();
+        editor.setPadding(dp(16), dp(8), dp(16), 0);
+        editor.addView(label("WhatsApp group name", 14, INK, true));
+        EditText group = input("Exact group name", current.group, false);
+        editor.addView(group);
+        editor.addView(label("Webhook URL (required)", 14, INK, true));
+        EditText webhook = input("https://hooks.slack.com/services/...", current.endpoint, true);
+        editor.addView(webhook);
+        editor.addView(label("Each group sends ONLY to the webhook entered here.", 12, MUTED, false));
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle(creating ? "Add group destination" : "Edit group destination")
+            .setView(editor)
+            .setPositiveButton(creating ? "Add group" : "Update", null)
+            .setNegativeButton("Cancel", null);
+        if (!creating) builder.setNeutralButton("Remove", null);
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String name = group.getText().toString().trim();
+                String url = webhook.getText().toString().trim();
+                if (name.isEmpty() || name.contains("\n") || name.contains("\r")) {
+                    group.setError("Use one complete group name; no line breaks");
+                    return;
+                }
+                if (!RelayConfig.validHttps(url)) {
+                    webhook.setError("Enter a valid HTTPS webhook URL");
+                    return;
+                }
+                List<RelayConfig.Route> next = new ArrayList<>(routes);
+                if (creating) next.add(new RelayConfig.Route(name, url));
+                else next.set(index, new RelayConfig.Route(name, url));
+                String error = RelayConfig.validateRoutes(next, false);
+                if (error != null) {
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                routes.clear();
+                routes.addAll(next);
+                renderRoutes();
+                markDirty();
+                dialog.dismiss();
+            });
+            if (!creating) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                new AlertDialog.Builder(this)
+                    .setTitle("Remove this group?")
+                    .setMessage("Messages from this group will stop being captured after you save.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove", (confirm, which) -> {
+                        routes.remove(index);
+                        renderRoutes();
+                        markDirty();
+                        dialog.dismiss();
+                    }).show());
+        });
+        dialog.show();
+    }
+
+    private void markDirty() {
+        dirty = true;
+        saveButton.setText("Save changes  •");
+    }
+
+    private void save() {
+        String error = RelayConfig.validateRoutes(routes, enabledSwitch.isChecked());
+        if (error != null) {
+            new AlertDialog.Builder(this).setTitle("Webhook required")
+                .setMessage(error)
+                .setPositiveButton("OK", null).show();
             return;
         }
-        RelayConfig.save(this, groups, url, enabledSwitch.isChecked(),
-            clearSwitch.isChecked(), titleFallbackSwitch.isChecked(), keepAliveSwitch.isChecked());
+        RelayConfig.save(this, routes, enabledSwitch.isChecked(),
+            clearSwitch.isChecked(), titleFallbackSwitch.isChecked(),
+            keepAliveSwitch.isChecked());
         ListenerRecoveryJob.schedule(this);
         RelayKeepAliveService.startIfEnabled(this);
         if (RelayConfig.enabled(this)) {
             DeliveryJob.schedule(this);
             BusNotificationListener.recoverOrScan(this);
         }
-        Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show();
+        dirty = false;
+        saveButton.setText("Save changes");
+        Toast.makeText(this, "Group routes saved", Toast.LENGTH_SHORT).show();
         refreshStatus();
     }
 
-    private void sendSynthetic() {
-        String url = urlField.getText().toString().trim();
-        if (!RelayConfig.validHttps(url)) {
-            Toast.makeText(this, "Enter HTTPS webhook URL first", Toast.LENGTH_LONG).show();
+    private void sendSynthetic(RelayConfig.Route route) {
+        if (!RelayConfig.validHttps(route.endpoint)) {
+            Toast.makeText(this, "This group needs a valid HTTPS webhook", Toast.LENGTH_LONG).show();
             return;
         }
-        JSONObject json = new JSONObject();
+        JSONObject payload = new JSONObject();
         long now = System.currentTimeMillis();
         try {
-            json.put("source", "bus_relay_android");
-            json.put("test", true);
-            json.put("event_id", "dummy-" + now);
-            json.put("group", "TEST ONLY");
-            json.put("sender", "");
-            json.put("text", "BUS 12 delayed 10 minutes — dummy message, no real chat data");
-            json.put("sent_at", Instant.ofEpochMilli(now).toString());
-            json.put("message_time_ms", now);
-            json.put("time_source", "synthetic");
-            json.put("captured_at", Instant.ofEpochMilli(now).toString());
-            json.put("completeness", "synthetic");
-        } catch (org.json.JSONException ignored) { return; }
-        RelayConfig.status(this, "Sending dummy webhook...");
-        refreshStatus();
+            payload.put("source", "bus_relay_android");
+            payload.put("test", true);
+            payload.put("event_id", "dummy-" + now);
+            payload.put("group", route.group);
+            payload.put("sender", "");
+            payload.put("text", "TEST ONLY for " + route.group +
+                " — synthetic message, no WhatsApp chat data");
+            payload.put("sent_at", Instant.ofEpochMilli(now).toString());
+            payload.put("message_time_ms", now);
+            payload.put("time_source", "synthetic");
+            payload.put("captured_at", Instant.ofEpochMilli(now).toString());
+            payload.put("completeness", "synthetic");
+        } catch (org.json.JSONException e) { return; }
+        Toast.makeText(this, "Sending synthetic test to this group's webhook", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            DeliveryJob.PostResult result = DeliveryJob.post(url, json.toString());
+            DeliveryJob.PostResult result = DeliveryJob.post(route.endpoint, payload.toString());
             RelayConfig.status(this, result.ok ?
-                "Dummy delivered (HTTP " + result.status + ")" :
-                "Dummy failed (code " + result.status + ")");
-            runOnUiThread(this::refreshStatus);
-        }, "dummy-webhook-test").start();
+                "Group test delivered (HTTP " + result.status + ")" :
+                "Group test failed (" + result.status + ")");
+            runOnUiThread(() -> {
+                refreshStatus();
+                Toast.makeText(this,
+                    result.ok ? "Test delivered" : "Test failed — check endpoint",
+                    Toast.LENGTH_LONG).show();
+            });
+        }, "busrelay-route-test").start();
     }
 
     private void refreshStatus() {
-        OutboxDb db = new OutboxDb(this);
-        int pending = db.count();
-        db.close();
-        String access = "Unknown";
+        int pending;
+        try (OutboxDb db = new OutboxDb(this)) { pending = db.count(); }
+        boolean allowed = false;
         if (Build.VERSION.SDK_INT >= 27) {
-            android.app.NotificationManager manager =
-                getSystemService(android.app.NotificationManager.class);
-            access = manager != null && manager.isNotificationListenerAccessGranted(
-                new ComponentName(this, BusNotificationListener.class)) ?
-                "Granted" : "Not granted";
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            allowed = manager != null && manager.isNotificationListenerAccessGranted(
+                new ComponentName(this, BusNotificationListener.class));
         }
-        long time = RelayConfig.prefs(this).getLong("status_at", 0);
+        String listening = allowed ? "Notification access granted" : "Notification access needed";
+        statusView.setText(listening + "   •   " + pending + " pending sends");
+        long at = RelayConfig.prefs(this).getLong("status_at", 0);
         String last = RelayConfig.prefs(this).getString("status", "No sends yet");
-        statusView.setText("Notification access: " + access +
-            "\nSelected groups: " + RelayConfig.groups(this).size() +
-            "\nWhatsApp notification updates: " + RelayConfig.prefs(this).getLong("whatsapp_events", 0) +
-            "\nMatched notification updates: " + RelayConfig.prefs(this).getLong("matched_events", 0) +
-            "\nMessages queued since upgrade: " + RelayConfig.prefs(this).getLong("captured_messages", 0) +
-            "\nMatched updates without new text: " + RelayConfig.prefs(this).getLong("matched_no_new", 0) +
-            "\nPending webhook sends: " + pending +
-            "\nLast result: " + last +
-            (time == 0 ? "" : "\nAt: " +
-                DateFormat.getDateTimeInstance().format(new Date(time))));
+        detailView.setText("Last result: " + last +
+            (at == 0 ? "" : "\nAt: " +
+                DateFormat.getDateTimeInstance().format(new Date(at))) +
+            "\nWhatsApp updates: " + RelayConfig.prefs(this).getLong("whatsapp_events", 0) +
+            "\nMatched updates: " + RelayConfig.prefs(this).getLong("matched_events", 0) +
+            "\nCaptured messages: " + RelayConfig.prefs(this).getLong("captured_messages", 0));
     }
 }

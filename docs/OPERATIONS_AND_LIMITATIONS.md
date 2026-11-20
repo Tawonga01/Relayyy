@@ -1,4 +1,4 @@
-# Bus Relay v0.5 — operations, troubleshooting, privacy and limitations
+# Bus Relay v0.6 — operations, troubleshooting, privacy and limitations
 
 ## What the app actually forwards
 
@@ -7,13 +7,28 @@ Incoming regular WhatsApp Android notification (com.whatsapp)
   -> Android NotificationListenerService
   -> Explicit allowlist: selected WhatsApp group, one exact name per line
   -> Per-message extraction from notification extras
-  -> Local SQLite pending outbox and event-ID deduplication
+  -> Exact group name selects ONE explicitly assigned HTTPS endpoint
+  -> SQLite pending outbox pins the destination URL + event-ID deduplication
   -> Android JobScheduler HTTPS POST
        -> Generic HTTPS endpoint: original JSON
        -> Slack Incoming Webhook: formatted text + original JSON
 ```
 
 Bus Relay **does not read WhatsApp's chat database**. It observes only notification data exposed by Android. A notification may be omitted, truncated, merged, or removed before the app can inspect it. The listener is scoped to **regular WhatsApp** (`com.whatsapp`), not every messaging app or WhatsApp Business package.
+
+## Required per-group routing and compact UI (v0.6)
+
+Each route is configured in a group Add/Edit dialog with exactly **one complete WhatsApp group name** and **one required HTTPS webhook URL**. On the compact home screen, the group card shows the destination host and offers Edit and Send test; an Advanced section contains lesser-used switches and status details.
+
+- **Save is blocked** if a route has an empty group name, embedded newline, missing or non-HTTPS URL, or if group names repeat case-insensitively. Forwarding ON requires at least one fully configured route. There is **no catch-all URL** that could silently receive notifications from a missing or unmatched group.
+- A long name may visually wrap without changing the stored name. If Enter inserts a literal newline, it is rejected.
+- Migrated v0.5 group entries display the old shared URL prefilled **for review**; new groups require a URL entered explicitly. You may deliberately configure two groups to use the same endpoint, but each one has its own saved route entry.
+- Matching is still conservative: the app selects a group only when notification conversation/title metadata identifies a configured group. It then looks up **that group's** HTTPS URL. Unmatched notifications are **not forwarded anywhere**.
+- The SQLite outbox schema is upgraded to store the destination URL **with each new message**. Pending v0.5 messages are migrated to the old saved webhook. Editing or removing a route does **not** redirect previously queued messages.
+- **Send test** on a group card posts an explicitly marked synthetic event directly to that group's configured URL. It does **not** test WhatsApp notification access or matching.
+- The global forwarding switch controls whether any selected group notifications are captured. The v0.5 recovery and keep-alive mechanisms remain in place.
+
+This source implementation still needs an Android build, installed-device validation, multi-webhook routing tests, and long-running tests on the Redmi.
 
 ## Background reliability and recovery (v0.5)
 
@@ -51,11 +66,11 @@ The strongest indicator of success is that **real, correctly attributed group up
 
 ## Local queue, sending and destinations
 
-- Captured messages are saved as original JSON in the **app-private SQLite outbox** on the Redmi; this is a delivery queue, **not a permanent analytics database**.
+- Captured messages are saved as original JSON and a **pinned per-group webhook destination** in the app-private SQLite outbox on the Redmi. This is a delivery queue, **not a permanent analytics database**.
 - `DeliveryJob` sends HTTPS POSTs when Android schedules the job. A 2xx response counts as success; failures remain queued for retry with JobScheduler backoff. Event IDs in the sent set help suppress duplicates for approximately seven days. This is **best effort**, not exactly-once delivery.
 - For `hooks.slack.com` and `hooks.slack-gov.com`, Bus Relay formats a human-readable Slack message containing group, sender when available, message time, `time_source`, capture time, extraction mode, event ID, message text, and the **complete original JSON** between recognizable markers.
 - For other HTTPS destinations, the app sends the **unmodified original JSON**, as detailed in [WEBHOOK_JSON.md](WEBHOOK_JSON.md).
-- The **Send DUMMY message** action calls the HTTPS sender directly and does not enqueue a real WhatsApp notification. Do not use it as a test of notification capture.
+- The per-group **Send test** action calls that group's HTTPS destination directly and does not enqueue a real WhatsApp notification. Do not use it as a test of notification capture.
 - **Slack Free is not a durable long-term archive for analysis.** Retention/search limitations apply. If historical analysis is important, export or store the original JSON outside Slack.
 
 ## Common issues and practical next actions
@@ -65,6 +80,8 @@ The strongest indicator of success is that **real, correctly attributed group up
 | Dummy reaches Slack, but actual group messages do not | HTTPS POST works; verify that Android creates real WhatsApp notifications, correct exact group name, forwarding enabled, listener access, title fallback and incoming child-notification layout. No reason to change the webhook just because a dummy succeeds. |
 | App delivered for hours and then silently stopped | v0.5 attempts automatic rebind, scans active child notifications and uses the periodic recovery job. Keep the ongoing service enabled; verify sustained operation with real group messages. An Android/MIUI interruption remains possible. |
 | Notification permission says Granted, but no real updates arrive | **Granted is permission status, not proof of an active listener**. The listener may be disconnected, or WhatsApp may present unmatched/summarized notifications. |
+| Save refuses an incomplete group | Enter one unique complete WhatsApp group name and an HTTPS webhook URL in that group's dialog. An actual embedded newline is invalid. |
+| Messages go to the wrong webhook | Check the destination assigned to each group. Already-queued events keep their original endpoint even if group settings change. |
 | Only a long-named group fails | Confirm the exact text, including commas and spaces, is a single configured line. Visual wrapping is not a newline. |
 | WhatsApp notification counts rise but selected-group counts do not | The listener sees WhatsApp activity but may not identify that group under its conservative matching rules. |
 | Matched counts rise but no messages are queued | Extraction may find no useful new text, or all exposed entries may already be deduplicated. |
@@ -86,19 +103,19 @@ The strongest indicator of success is that **real, correctly attributed group up
 - The app's optional clearing of a delivered notification does **not** mark the WhatsApp message read. Leave clearing OFF until reliability and filtering are verified.
 - A Slack/MCP/Claude reader needs separate channel read authorization; the **Slack Incoming Webhook cannot read Slack history**.
 
-## v0.5 operational acceptance checklist
+## v0.6 operational acceptance checklist
 
-- [ ] Correct successful GitHub Actions artifact installed (`versionCode=5` / `0.5.0`).
-- [ ] Exact selected WhatsApp group names saved; forwarding ON; unrelated conversations excluded.
+- [ ] Correct successful GitHub Actions artifact installed (`versionCode=6` / `0.6.0`).
+- [ ] Every selected WhatsApp group has its own required valid HTTPS URL; forwarding ON; unrelated conversations excluded.
 - [ ] Notification Access granted and actual WhatsApp notifications appearing on the phone.
 - [ ] **Keep Bus Relay running** ON; ongoing notification visible when Android permits foreground start.
-- [ ] Dummy webhook POST succeeds (**send path only**).
+- [ ] Per-group synthetic Send test succeeds at each assigned URL (**send path only**).
 - [ ] At least three **real** test messages from one selected group forwarded separately with expected group/sender/timestamp provenance.
-- [ ] A second selected group—including a long group name if applicable—also works.
+- [ ] A second selected group—including a long name if applicable—delivers only to **its separate assigned webhook**.
 - [ ] Non-selected group and individual chat notifications are **not** forwarded.
 - [ ] Forwarding remains functional with screen locked and app untouched during a full operating day, including beyond the previously reported interruption time.
 - [ ] Delivery recovers when connectivity returns; pending queue eventually drains.
 - [ ] Reboot/restart recovery is checked without assuming exact JobScheduler timing.
 - [ ] A durable archive strategy exists if messages are needed for long-term analytics.
 
-**Important:** None of the acceptance items is automatically marked as passed merely because the corresponding v0.5 code was committed. See [PROJECT_RECORD.md](PROJECT_RECORD.md) for the timeline and [INSTALL_AND_CONFIGURE.md](INSTALL_AND_CONFIGURE.md) for safe upgrade instructions.
+**Important:** None of the acceptance items is automatically marked as passed merely because the corresponding v0.6 code was committed. See [PROJECT_RECORD.md](PROJECT_RECORD.md) for the timeline and [INSTALL_AND_CONFIGURE.md](INSTALL_AND_CONFIGURE.md) for safe upgrade instructions.

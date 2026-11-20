@@ -48,7 +48,7 @@ public final class BusNotificationListener extends NotificationListenerService {
     private void scanActiveNotifications() {
         if (!RelayConfig.enabled(this)) return;
         List<String> groups = RelayConfig.groups(this);
-        if (groups.isEmpty() || !RelayConfig.validHttps(RelayConfig.endpoint(this))) return;
+        if (groups.isEmpty()) return;
         try {
             StatusBarNotification[] active = getActiveNotifications();
             if (active == null) return;
@@ -74,7 +74,7 @@ public final class BusNotificationListener extends NotificationListenerService {
             RelayConfig.bump(this, "whatsapp_events");
             if (!RelayConfig.enabled(this) || sbn.getNotification() == null) return;
             List<String> groups = RelayConfig.groups(this);
-            if (groups.isEmpty() || !RelayConfig.validHttps(RelayConfig.endpoint(this))) return;
+            if (groups.isEmpty()) return;
 
             captureMatching(sbn, groups, false);
             if ((sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
@@ -102,6 +102,8 @@ public final class BusNotificationListener extends NotificationListenerService {
         String group = NotificationReader.matchingGroup(sbn, groups,
             RelayConfig.allowTitleFallback(this));
         if (group == null) return;
+        String endpoint = RelayConfig.endpointForGroup(this, group);
+        if (!RelayConfig.validHttps(endpoint)) return;
         if (!recoveryScan) RelayConfig.bump(this, "matched_events");
         NotificationReader.Batch batch;
         try {
@@ -114,7 +116,7 @@ public final class BusNotificationListener extends NotificationListenerService {
         int inserted = 0;
         try {
             for (NotificationReader.Captured message : batch.messages) {
-                if (db.add(message.id, message.payload, sbn.getKey(), batch.signature)) inserted++;
+                if (db.add(message.id, message.payload, sbn.getKey(), batch.signature, endpoint)) inserted++;
             }
         } finally { db.close(); }
         if (inserted > 0) {

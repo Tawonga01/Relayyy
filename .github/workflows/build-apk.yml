@@ -54,6 +54,14 @@ jobs:
             tests/SlackMessageFormatterTest.java
           java -cp /tmp/busrelay-slack-tests org.busrelay.SlackMessageFormatterTest
 
+      - name: Test strict per-group webhook routing
+        run: |
+          mkdir -p /tmp/busrelay-routing-tests
+          javac -d /tmp/busrelay-routing-tests \
+            app/src/main/java/org/busrelay/GroupRouteRules.java \
+            tests/GroupRouteRulesTest.java
+          java -cp /tmp/busrelay-routing-tests org.busrelay.GroupRouteRulesTest
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 

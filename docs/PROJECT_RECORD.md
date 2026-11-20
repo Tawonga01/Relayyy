@@ -26,12 +26,16 @@ Bus Relay is a standalone Java Android app (`org.busrelay`) that forwards notifi
 | Reliability issue (November 16) | User reported that forwarding had run roughly **10:00–18:25** and then stopped. WhatsApp notifications continued appearing on the Redmi, and battery restrictions had already been removed. The precise failure mode was not established from device logs. |
 | v0.5.0 | Implemented listener rebind requests after Android disconnection, rescanning of currently active matched child notifications on reconnect/recovery, a periodic inexact recovery JobScheduler job, rescheduling after reboot/app replacement, best-effort persistent foreground service (default ON, user-visible notification), and exception isolation around processing a posted notification. |
 | v0.5 validation status | **Changes are present in source but sustained unattended forwarding on the Redmi has not been demonstrated.** A successful compile, installation, foreground start, reconnect and full-day delivery still require verification. |
+| v0.6.0 (November 20) | Compact single-screen UI with group list, Add/Edit dialog and collapsed Advanced settings. Each selected WhatsApp group must have one explicitly assigned valid HTTPS webhook URL before saving; no catch-all destination. Each card has a synthetic Send test. Outbox schema upgraded to retain the selected endpoint with each pending event, preventing queued messages from being rerouted by later configuration edits. Migrated groups display the former common URL for review; new routes require explicit entry. |
+| v0.6 verification | Source changes and JVM routing tests are being introduced. Successful GitHub Actions compilation, installation, actual multi-webhook routing on the Redmi and full-day uptime remain to be verified. |
 
-## v0.5 implementation notes
+## v0.5 reliability and v0.6 routing implementation
 
 The system-bound `BusNotificationListener` requests `NotificationListenerService.requestRebind()` after a disconnection. On connection or a recovery scan it checks active per-conversation WhatsApp notifications; it skips unattributable group summaries and uses the existing outbox identifiers to avoid ordinary duplicates. A recovery job is scheduled at a **15-minute minimum periodic interval**, but Android/MIUI may postpone it substantially. It also tries to resume pending deliveries.
 
 The **Keep Bus Relay running (persistent notification)** switch is enabled by default in saved settings and starts `RelayKeepAliveService` while forwarding is enabled. The service requests foreground execution; Android can refuse background foreground-service starts. The boot/package-replacement receiver attempts to restore scheduling and request listener reconnection.
+
+v0.6 keeps the v0.5 recovery machinery but restructures routing. New messages are queued with the **specific group-assigned URL**, which delivery uses even if the group configuration later changes. If an old v0.5 queue is migrated, existing items are tied to the previously saved generic URL; they do not silently move to a new route. New routes must supply group name and HTTPS URL together.
 
 **These are best-effort recovery mechanisms, not a promise of continuous delivery.** Notifications that WhatsApp never posted, that Android no longer holds, or that lack an unambiguous selected-group identity cannot be reconstructed from the WhatsApp database.
 
@@ -50,4 +54,4 @@ The **Keep Bus Relay running (persistent notification)** switch is enabled by de
 - The app inspects regular `com.whatsapp` notifications and forwards only identifiable selected groups. Automatic wrapping of a long name on-screen is fine; a real newline creates a separate configured entry.
 - Exact group matching and some WhatsApp/MIUI notification layouts may still prevent forwarding even when WhatsApp visibly notifies. The Slack dummy result is not evidence that these cases are fixed.
 - There is no server-side long-term archive in this repository. Slack Free must **not** be treated as the sole permanent storage system for future analysis.
-- Near-term priorities: verify v0.5 APK build/install, safe signing/upgrades, full-day unattended forwarding with selected and unselected groups, correct timestamp provenance, queue drain after outages, and separate archival storage.
+- Near-term priorities: verify v0.6 APK build/install, per-group destination isolation, safe signing/upgrades, full-day unattended forwarding with selected and unselected groups, timestamp provenance, queue drain after outages, and separate archival storage.

@@ -1,6 +1,6 @@
 # Bus Relay — Android WhatsApp-to-HTTPS relay
 
-**Current version:** 0.5.0 (versionCode 5)  
+**Current version:** 0.6.0 (versionCode 6)  
 **Status:** Experimental prototype; user-reported working on a Xiaomi Redmi Note 9 (November 15, 2026).  
 **Repository:** Private, standalone implementation. Not dependent on the original notification-relay-webhook project.
 
@@ -13,15 +13,15 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
 - [Operation, privacy, limitations, and troubleshooting](docs/OPERATIONS_AND_LIMITATIONS.md)
 - [Development and field-test record](docs/PROJECT_RECORD.md)
 
-## Capabilities in v0.5
+## Capabilities in v0.6
 
-- Multiple selected WhatsApp groups, with **one exact group name per line**.
+- Multiple selected WhatsApp groups, **each explicitly assigned its own required HTTPS webhook URL**. Group routing has no silent fallback to another group's endpoint.
 - Tries to identify selected groups from conversation titles or supported notification-title formats.
 - Parses every available Android MessagingStyle entry within a matched notification; falls back to notification text lines or text when necessary.
 - On a new WhatsApp notification-stack summary, rechecks currently active individual WhatsApp notifications for matches.
 - Sends an individual JSON POST with group, sender when available, text, timestamp provenance, and event ID. For Slack Incoming Webhooks, automatically formats those fields into the visible Slack message and appends the original JSON for later extraction. Other HTTPS receivers still get unchanged JSON.
-- Stores undelivered events in a local SQLite queue and uses Android JobScheduler to retry on network availability.
-- Provides a synthetic webhook test button and simple status/counter display.
+- Stores undelivered events in a local SQLite queue with **the destination URL pinned at capture time**; changing a group destination does not reroute already queued events. Android JobScheduler retries deliveries.
+- Compact home screen listing group routes; Add/Edit dialogs require an HTTPS URL for each group; separate synthetic test per destination, compact connection status, and collapsed Advanced settings.
 - Optional notification clearing after verified webhook delivery (best left OFF while testing).
 - Automatic rebind attempt when the system disconnects notification access; scans currently visible selected WhatsApp notifications when listener reconnects.
 - Periodic JobScheduler recovery check (minimum 15 minutes, inexact) and boot/update rescheduling.
@@ -39,10 +39,10 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
    .\adb.exe shell dumpsys package org.busrelay | findstr /i "versionCode versionName"
    ```
    
-   For v0.5, expect `versionCode=5` and `versionName=0.5.0`.
-3. In Bus Relay, enter the **exact WhatsApp group names (one per line)** and a **HTTPS webhook URL**. Switch forwarding ON, keep clearing OFF, and tap **Save settings**.
-4. Grant **Notification Access** to Bus Relay and verify it reads **Granted**.
-5. Send a dummy webhook first, then send several different test messages to the selected groups with WhatsApp in the background. Check the POST requests at the endpoint.
+   For v0.6, expect `versionCode=6` and `versionName=0.6.0`.
+3. In Bus Relay, tap **+ Add group** for each selected WhatsApp group, enter that group's **complete exact name** and its own **HTTPS webhook URL**, then tap **Save changes**. Forwarding ON requires at least one complete route; no route can be saved without its URL.
+4. Expand **Advanced settings**, grant **Notification Access**, and verify it reads **Granted**.
+5. Use **Send test** on each group card (synthetic payload only), then send several real messages to each selected group with WhatsApp in the background. Check that each appears at **only its configured destination**.
 
 If installation reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, consult the [installation guide](docs/INSTALL_AND_CONFIGURE.md) before uninstalling anything.
 
@@ -69,3 +69,11 @@ Paste an incoming webhook URL starting with `https://hooks.slack.com/services/` 
 Bus Relay now asks Android to reconnect a disconnected notification listener, attempts to recover matching notifications still present in the shade, and requests recovery periodically. The optional `Keep Bus Relay running` switch starts a visible ongoing foreground service. A fresh WhatsApp notification is still required for notifications that have disappeared: neither recovery nor foreground execution can retrieve missing WhatsApp chat history. A scheduled recovery job can be delayed by Android power management; this is an improvement, not an uptime guarantee.
 
 **Update caution:** Save your group list and Slack webhook URL; check that there are no pending queued messages before uninstalling v0.4. GitHub-hosted debug APKs may not share a stable signing key, so `adb install -r` may fail. An uninstall loses app settings and the pending queue. After installation, recheck Notification Access and the ongoing service switch.
+
+## v0.6 — compact UI and required per-group webhooks
+
+The home screen has a forwarding switch, a list of configured group destinations, a Save button, a compact connection summary, and a collapsed Advanced section. **+ Add group** and **Edit** open a dialog with two required fields: one WhatsApp group name and one HTTPS webhook URL. A Save rejects missing/invalid URLs, duplicate group names, or a forwarding configuration with no routes. Each group card offers **Send test** to send a synthetic payload to that group's webhook.
+
+For existing v0.5 installations, the prior shared webhook is **prefilled beside each existing group for review**; the app does not invent new destinations. New groups require their own entered URL. Pending v0.5 messages are migrated to the old saved endpoint; newly queued v0.6 messages retain the destination configured **when captured**, even after a group is edited or removed. The selected group matching and v0.5 recovery mechanisms are unchanged.
+
+This is an implemented source update; Android build/install and real WhatsApp-to-separate-webhook operation still require verification. See [installation instructions](docs/INSTALL_AND_CONFIGURE.md) and [operations/limitations](docs/OPERATIONS_AND_LIMITATIONS.md).

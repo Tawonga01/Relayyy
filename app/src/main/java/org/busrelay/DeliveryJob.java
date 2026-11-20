@@ -35,8 +35,12 @@ public final class DeliveryJob extends JobService {
                 while (!stopped.get() && RelayConfig.enabled(this) && processed < 30) {
                     OutboxDb.Item item = db.next();
                     if (item == null) break;
-                    String url = RelayConfig.endpoint(this);
-                    if (!RelayConfig.validHttps(url)) { retry = false; break; }
+                    String url = item.endpoint;
+                    if (!RelayConfig.validHttps(url)) {
+                        RelayConfig.status(this, "Queued message lacks its original webhook URL");
+                        retry = false;
+                        break;
+                    }
                     PostResult result = post(url, item.payload);
                     if (!result.ok) {
                         db.failed(item.id);
@@ -77,7 +81,7 @@ public final class DeliveryJob extends JobService {
             con.setRequestMethod("POST");
             con.setDoOutput(true);
             con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            con.setRequestProperty("User-Agent", "BusRelay/0.4");
+            con.setRequestProperty("User-Agent", "BusRelay/0.6");
             // Convert the queued event only for Slack endpoints. The queued JSON
             // remains unchanged, so other webhook receivers see the raw event.
             String outgoing = SlackWebhookAdapter.prepare(endpoint, payload);
