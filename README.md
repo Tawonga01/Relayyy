@@ -12,6 +12,7 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
 - [Webhook JSON contract and example](docs/WEBHOOK_JSON.md)
 - [Operation, privacy, limitations, and troubleshooting](docs/OPERATIONS_AND_LIMITATIONS.md)
 - [Development and field-test record](docs/PROJECT_RECORD.md)
+- [Claude Managed Agent + Slack Web API: reusable setup runbook](docs/CLAUDE_SLACK_AGENT_SETUP.md)
 
 ## Capabilities in v0.6
 
