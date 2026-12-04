@@ -8,6 +8,10 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * User-visible ongoing service that keeps the app process important to Android.
@@ -17,6 +21,38 @@ import android.os.IBinder;
 public final class RelayKeepAliveService extends Service {
     private static final String CHANNEL = "busrelay_keep_alive";
     private static final int NOTIFICATION_ID = 61073;
+    private static final long WATCHDOG_INTERVAL_MS = 75_000L;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService watchdogWorker = Executors.newSingleThreadExecutor();
+    private final Runnable watchdog = new Runnable() {
+        @Override public void run() {
+            if (!RelayConfig.enabled(RelayKeepAliveService.this) ||
+                !RelayConfig.keepAlive(RelayKeepAliveService.this)) {
+                stopSelf();
+                return;
+            }
+            watchdogWorker.execute(() -> {
+                RelayConfig.prefs(RelayKeepAliveService.this).edit()
+                    .putLong("last_health_check_at", System.currentTimeMillis()).apply();
+                // Recheck remaining WhatsApp notifications even when no new callback arrives.
+                BusNotificationListener.recoverOrScan(RelayKeepAliveService.this);
+                try (OutboxDb db = new OutboxDb(getApplicationContext())) {
+                    long nextDue = db.nextDueAt();
+                    if (nextDue >= 0) {
+                        if (nextDue <= System.currentTimeMillis()) {
+                            DeliveryJob.ensureScheduled(RelayKeepAliveService.this);
+                        } else {
+                            DeliveryRetryJob.schedule(RelayKeepAliveService.this, nextDue);
+                        }
+                    }
+                } catch (RuntimeException ignored) {
+                    DeliveryRetryJob.schedule(RelayKeepAliveService.this,
+                        System.currentTimeMillis() + 30_000);
+                }
+            });
+            handler.postDelayed(this, WATCHDOG_INTERVAL_MS);
+        }
+    };
 
     static void startIfEnabled(Context context) {
         Intent intent = new Intent(context, RelayKeepAliveService.class);
@@ -64,8 +100,17 @@ public final class RelayKeepAliveService extends Service {
             return START_NOT_STICKY;
         }
         ListenerRecoveryJob.schedule(this);
-        BusNotificationListener.requestRecovery(this);
+        BusNotificationListener.recoverOrScan(this);
+        // The visible service provides faster recovery while Android keeps it alive.
+        handler.removeCallbacks(watchdog);
+        handler.postDelayed(watchdog, WATCHDOG_INTERVAL_MS);
         return START_STICKY;
+    }
+
+    @Override public void onDestroy() {
+        handler.removeCallbacks(watchdog);
+        watchdogWorker.shutdownNow();
+        super.onDestroy();
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }

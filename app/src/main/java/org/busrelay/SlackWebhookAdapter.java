@@ -8,6 +8,15 @@ import java.net.URI;
 final class SlackWebhookAdapter {
     private SlackWebhookAdapter() { }
 
+    static boolean isSlackEndpoint(String endpoint) {
+        try {
+            String host = new URI(endpoint).getHost();
+            return host != null &&
+                (host.equalsIgnoreCase("hooks.slack.com") ||
+                 host.equalsIgnoreCase("hooks.slack-gov.com"));
+        } catch (Exception ignored) { return false; }
+    }
+
     static String prepare(String endpoint, String originalPayload) throws JSONException {
         String host;
         try {

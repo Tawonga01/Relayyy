@@ -1,6 +1,6 @@
 # Bus Relay — Android WhatsApp-to-HTTPS relay
 
-**Current version:** 0.6.0 (versionCode 6)  
+**Current version:** 0.7.0 (versionCode 7)  
 **Status:** Experimental prototype; user-reported working on a Xiaomi Redmi Note 9 (November 15, 2026).  
 **Repository:** Private, standalone implementation. Not dependent on the original notification-relay-webhook project.
 
@@ -14,18 +14,18 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
 - [Development and field-test record](docs/PROJECT_RECORD.md)
 - [Claude Managed Agent + Slack Web API: reusable setup runbook](docs/CLAUDE_SLACK_AGENT_SETUP.md)
 
-## Capabilities in v0.6
+## Capabilities in v0.7
 
 - Multiple selected WhatsApp groups, **each explicitly assigned its own required HTTPS webhook URL**. Group routing has no silent fallback to another group's endpoint.
 - Tries to identify selected groups from conversation titles or supported notification-title formats.
 - Parses every available Android MessagingStyle entry within a matched notification; falls back to notification text lines or text when necessary.
 - On a new WhatsApp notification-stack summary, rechecks currently active individual WhatsApp notifications for matches.
 - Sends an individual JSON POST with group, sender when available, text, timestamp provenance, and event ID. For Slack Incoming Webhooks, automatically formats those fields into the visible Slack message and appends the original JSON for later extraction. Other HTTPS receivers still get unchanged JSON.
-- Stores undelivered events in a local SQLite queue with **the destination URL pinned at capture time**; changing a group destination does not reroute already queued events. Android JobScheduler retries deliveries.
+- Stores undelivered events in a local SQLite queue with **the destination URL pinned at capture time**. v0.7 stores retry time and failure status on disk; one failed destination no longer blocks other destinations. Acknowledged messages leave the pending queue only after an HTTP 2xx response.
 - Compact home screen listing group routes; Add/Edit dialogs require an HTTPS URL for each group; separate synthetic test per destination, compact connection status, and collapsed Advanced settings.
 - Optional notification clearing after verified webhook delivery (best left OFF while testing).
 - Automatic rebind attempt when the system disconnects notification access; scans currently visible selected WhatsApp notifications when listener reconnects.
-- Periodic JobScheduler recovery check (minimum 15 minutes, inexact) and boot/update rescheduling.
+- Periodic JobScheduler recovery check (minimum 15 minutes, inexact), 75-second in-process watchdog when the foreground service is running, and boot/update rescheduling.
 - Optional ongoing foreground service (enabled by default) with a visible Bus Relay notification to improve background priority on Xiaomi. Requires user-enabled background operation; Android/MIUI may still restrict service starts.
 
 **Important distinction:** This revision responds to posted notification updates and group-summary updates. The repository also contains a group-routing cache and automated matcher tests, but the current notification listener **does not invoke the route cache or an Android notification-ranking-update callback**. Those should not be described as active features.
@@ -40,7 +40,7 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
    .\adb.exe shell dumpsys package org.busrelay | findstr /i "versionCode versionName"
    ```
    
-   For v0.6, expect `versionCode=6` and `versionName=0.6.0`.
+   For v0.7, expect `versionCode=7` and `versionName=0.7.0`.
 3. In Bus Relay, tap **+ Add group** for each selected WhatsApp group, enter that group's **complete exact name** and its own **HTTPS webhook URL**, then tap **Save changes**. Forwarding ON requires at least one complete route; no route can be saved without its URL.
 4. Expand **Advanced settings**, grant **Notification Access**, and verify it reads **Granted**.
 5. Use **Send test** on each group card (synthetic payload only), then send several real messages to each selected group with WhatsApp in the background. Check that each appears at **only its configured destination**.
@@ -78,3 +78,20 @@ The home screen has a forwarding switch, a list of configured group destinations
 For existing v0.5 installations, the prior shared webhook is **prefilled beside each existing group for review**; the app does not invent new destinations. New groups require their own entered URL. Pending v0.5 messages are migrated to the old saved endpoint; newly queued v0.6 messages retain the destination configured **when captured**, even after a group is edited or removed. The selected group matching and v0.5 recovery mechanisms are unchanged.
 
 This is an implemented source update; Android build/install and real WhatsApp-to-separate-webhook operation still require verification. See [installation instructions](docs/INSTALL_AND_CONFIGURE.md) and [operations/limitations](docs/OPERATIONS_AND_LIMITATIONS.md).
+
+
+## v0.7 — durable, self-repairing delivery (December 4, 2026)
+
+This release prioritizes **maintaining notification capture first, then repairing delivery failures automatically**:
+
+- Notifications and active-notification recovery scans are processed on a dedicated single-thread executor rather than doing database work inside Android's notification callback.
+- New messages are saved to SQLite before any HTTPS send. The queue retains original payload, destination and last failure state; only a successful HTTP 2xx response marks a message delivered.
+- Delivery wakeups use Android's enqueued job work instead of repeatedly replacing the same running job. A separate persisted retry job wakes deferred messages after connectivity or webhook failures. The previous v0.6 job ID is cancelled when the new worker is scheduled.
+- Outbox delivery is **ordered independently by destination**. A failed webhook's first message waits for its retry, while other destinations may still progress. Retry delays increase with consecutive failures; HTTP 429 honors a bounded Retry-After header when supplied. Client errors are retained and retried less frequently, not silently deleted.
+- Slack webhooks are paced to avoid immediate sends more often than approximately once per 1.2 seconds to the same webhook URL.
+- The foreground service performs an in-process check approximately every 75 seconds **while the OS permits it to remain running**. The pre-existing 15-minute inexact Android recovery job remains a fallback. The check requests listener recovery/rescan, examines the outbox, and wakes overdue deliveries.
+- The home screen reports whether the listener is connected, not merely whether permission was granted. Advanced status includes the last recovery check and last successful webhook delivery; group test sends require saving settings first.
+
+**Important limits:** A silent listener failure or Android/MIUI process restriction may delay recovery; scheduled work is not guaranteed to run at an exact time. An Android notification no longer active and never captured by Bus Relay generally cannot be reconstructed. If a webhook accepted a request but its HTTP 2xx acknowledgement was lost, replay may produce a duplicate; exactly-once delivery would require receiver-side deduplication.
+
+**Test status:** The release includes a pure-Java retry-policy test and existing group, Slack and routing tests, plus Android APK compilation in GitHub Actions. A green build is **not** evidence of successful full-day forwarding on the Redmi. Validate one webhook failure while another group continues, temporary loss of internet, recovery of queued events, and locked-screen forwarding. Do not uninstall v0.6 before saving the group destinations and checking the pending queue; uninstalling clears this local outbox and may lose unconfirmed messages.

@@ -37,10 +37,16 @@ public final class ListenerRecoveryJob extends JobService {
         if (!RelayConfig.enabled(this)) return false;
         // Also recheck still-visible notifications if Android stopped callbacks.
         BusNotificationListener.recoverOrScan(this);
+        RelayConfig.prefs(this).edit()
+            .putLong("last_health_check_at", System.currentTimeMillis()).apply();
         try (OutboxDb db = new OutboxDb(getApplicationContext())) {
-            if (db.count() > 0) DeliveryJob.schedule(this);
+            long nextDue = db.nextDueAt();
+            if (nextDue >= 0) {
+                if (nextDue <= System.currentTimeMillis()) DeliveryJob.ensureScheduled(this);
+                else DeliveryRetryJob.schedule(this, nextDue);
+            }
         } catch (RuntimeException ignored) {
-            // A future job and the next notification may retry delivery.
+            DeliveryRetryJob.schedule(this, System.currentTimeMillis() + 30_000);
         }
         return false;
     }

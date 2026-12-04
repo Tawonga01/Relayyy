@@ -1,6 +1,6 @@
-# Install and configure Bus Relay v0.6 — Redmi Note 9 + Windows
+# Install and configure Bus Relay v0.7 — Redmi Note 9 + Windows
 
-**Version:** `0.6.0` (`versionCode=6`), package `org.busrelay`.
+**Version:** `0.7.0` (`versionCode=7`), package `org.busrelay`.
 
 Bus Relay forwards notification-visible messages from selected regular WhatsApp groups to **one explicitly entered HTTPS webhook per group**. The v0.6 UI is shorter: the home screen has the forwarding switch, group cards, a Save button, a small connection summary and collapsed Advanced settings.
 
@@ -17,7 +17,7 @@ Bus Relay forwards notification-visible messages from selected regular WhatsApp 
 .\adb.exe shell dumpsys package org.busrelay | findstr /i "versionCode versionName"
 ```
 
-Verify `versionCode=6` and `versionName=0.6.0`. Turn USB debugging off when finished.
+Verify `versionCode=7` and `versionName=0.7.0`. Turn USB debugging off when finished.
 
 ### If the update cannot install
 
@@ -37,7 +37,7 @@ Uninstalling Bus Relay does **not** delete WhatsApp chats, but it **does** erase
 
 ## Configure the compact v0.6 screen
 
-1. Open **Bus Relay · v0.6**.
+1. Open **Bus Relay · v0.7**.
 2. Tap **+ Add group**. Enter **one complete WhatsApp group name** and **its required HTTPS webhook URL**. Both fields must be filled. A name that *visually wraps* on a narrow screen is fine; an actual newline is not allowed inside one group's name.
 3. Repeat for each group. Tap **Edit** on a group card to update its name or URL. **No fallback webhook is used.** Two groups may intentionally use the same URL, but the URL must be explicitly entered for each group.
 4. Enable **Forward bus updates** and tap **Save changes**. The app refuses to save if a group has a missing/invalid HTTPS URL, a duplicate group name, or if forwarding is enabled with zero routes. Changing fields in a dialog creates draft changes; tap **Save changes** to apply them.
@@ -55,6 +55,10 @@ Undelivered events already in the v0.5 queue are migrated to the old shared endp
 - For a recognized Slack Incoming Webhook (`https://hooks.slack.com/services/...`), Bus Relay converts the payload into a readable Slack post containing group, sender when available, message time (UTC), timestamp source, capture time, event ID, message body and a marked copy of the original JSON.
 - For other HTTPS destinations, it posts the **original JSON** unchanged. See [WEBHOOK_JSON.md](WEBHOOK_JSON.md).
 - Do not publish complete webhook URLs in chat, screenshots or GitHub. Slack Free is not a reliable permanent archive for future analysis.
+
+## What v0.7 automatically repairs
+
+While the visible foreground service is running, an in-process check requests a listener scan and queue recovery roughly every 75 seconds. Android's inexact 15-minute recovery job provides a second check when scheduled. If a webhook fails, its oldest captured message is kept on disk with a retry time; a different webhook continues independently. HTTP 429 Retry-After is respected when present. Bus Relay cannot recover messages that WhatsApp never exposed or that have vanished from Android's active notifications before capture. The actual Redmi must still be tested; the recovery interval is **not guaranteed**.
 
 ## Test each group-to-webhook route
 
