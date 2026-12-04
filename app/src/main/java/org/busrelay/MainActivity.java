@@ -55,7 +55,7 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(18), dp(20), dp(18), dp(28));
         scroll.addView(root);
 
-        root.addView(label("Bus Relay  ·  v0.6", 26, INK, true));
+        root.addView(label("Bus Relay  ·  v0.7", 26, INK, true));
         root.addView(label("Selected WhatsApp groups → their own webhooks", 13, MUTED, false));
         addSpace(root, 14);
 
@@ -355,6 +355,11 @@ public final class MainActivity extends Activity {
     }
 
     private void sendSynthetic(RelayConfig.Route route) {
+        if (dirty) {
+            Toast.makeText(this, "Save changes before testing a webhook",
+                Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!RelayConfig.validHttps(route.endpoint)) {
             Toast.makeText(this, "This group needs a valid HTTPS webhook", Toast.LENGTH_LONG).show();
             return;
@@ -399,11 +404,20 @@ public final class MainActivity extends Activity {
             allowed = manager != null && manager.isNotificationListenerAccessGranted(
                 new ComponentName(this, BusNotificationListener.class));
         }
-        String listening = allowed ? "Notification access granted" : "Notification access needed";
+        String listening = !allowed ? "Notification access needed" :
+            BusNotificationListener.isConnected() ?
+            "Listener connected" : "Listener reconnecting";
         statusView.setText(listening + "   •   " + pending + " pending sends");
         long at = RelayConfig.prefs(this).getLong("status_at", 0);
         String last = RelayConfig.prefs(this).getString("status", "No sends yet");
+        long delivered = RelayConfig.prefs(this).getLong("last_delivered_at", 0);
+        long health = RelayConfig.prefs(this).getLong("last_health_check_at", 0);
         detailView.setText("Last result: " + last +
+            (delivered == 0 ? "\nNo confirmed webhook delivery yet" :
+                "\nLast confirmed delivery: " +
+                DateFormat.getDateTimeInstance().format(new Date(delivered))) +
+            (health == 0 ? "" : "\nLast recovery check: " +
+                DateFormat.getDateTimeInstance().format(new Date(health))) +
             (at == 0 ? "" : "\nAt: " +
                 DateFormat.getDateTimeInstance().format(new Date(at))) +
             "\nWhatsApp updates: " + RelayConfig.prefs(this).getLong("whatsapp_events", 0) +
