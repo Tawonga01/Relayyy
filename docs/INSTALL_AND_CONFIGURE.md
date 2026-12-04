@@ -2,12 +2,12 @@
 
 **Version:** `0.7.0` (`versionCode=7`), package `org.busrelay`.
 
-Bus Relay forwards notification-visible messages from selected regular WhatsApp groups to **one explicitly entered HTTPS webhook per group**. The v0.6 UI is shorter: the home screen has the forwarding switch, group cards, a Save button, a small connection summary and collapsed Advanced settings.
+Bus Relay forwards notification-visible messages from selected regular WhatsApp groups to **one explicitly entered HTTPS webhook per group**. The compact interface is retained from v0.6: the home screen has the forwarding switch, group cards, a Save button, a small connection summary and collapsed Advanced settings.
 
 ## Download and install
 
 1. On your trusted Windows PC, open [GitHub Actions — Build Bus Relay APK](https://github.com/Tawonga01/notification_for_bus_updates/actions/workflows/build-apk.yml).
-2. Choose a **successful green build** for the intended v0.6 commit; download artifact `BusRelay-debug-APK` and unzip to get `app-debug.apk`. The workflow currently retains artifacts for seven days. Do not accidentally install an older APK.
+2. Choose [the successful v0.7 build #35](https://github.com/Tawonga01/notification_for_bus_updates/actions/runs/47356829670) for release commit `0d6ad87`; download artifact `BusRelay-debug-APK` and unzip to get `app-debug.apk`. The workflow currently retains artifacts for seven days. Do not accidentally install an older APK.
 3. Install Google's [Android Platform-Tools](https://developer.android.com/tools/releases/platform-tools), enable USB debugging on the Redmi in Developer options, and connect the phone to the trusted PC.
 4. From PowerShell in a folder containing `adb.exe` and `app-debug.apk`:
 
@@ -35,7 +35,7 @@ GitHub-hosted debug builds can use **different signing keys**. The error `INSTAL
 
 Uninstalling Bus Relay does **not** delete WhatsApp chats, but it **does** erase Bus Relay settings, queued messages and notification-access permission. Do not disable Play Protect simply to overcome an installation warning.
 
-## Configure the compact v0.6 screen
+## Configure v0.7 (compact interface)
 
 1. Open **Bus Relay · v0.7**.
 2. Tap **+ Add group**. Enter **one complete WhatsApp group name** and **its required HTTPS webhook URL**. Both fields must be filled. A name that *visually wraps* on a narrow screen is fine; an actual newline is not allowed inside one group's name.
@@ -69,7 +69,7 @@ While the visible foreground service is running, an in-process check requests a 
 5. Keep the phone locked and unattended during a full operating day; test forwarding beyond the previously reported 18:25 interruption, and after a restart if practical.
 6. If the network was interrupted, confirm pending sends drain once it returns. Messages queued before a destination change continue using their original URL.
 
-**Evidence:** v0.3 was user-reported working on the Redmi on November 15, 2026. On November 16, forwarding reportedly stopped around 18:25 even though WhatsApp notifications continued. v0.5 added recovery code, which v0.6 retains. **Successful v0.6 build, installation, routing accuracy and continuous unattended operation still require real-device verification.**
+**Evidence:** v0.3 was user-reported working on the Redmi on November 15, 2026. On November 16, forwarding reportedly stopped around 18:25 even though WhatsApp notifications continued. v0.5 added basic recovery; v0.7 adds persistent retry scheduling and per-webhook failure isolation. **The merged v0.7 APK build and its automated tests passed on December 4, 2026; installation, real webhook recovery and continuous unattended operation on the Redmi still require verification.**
 
 ## Common problems
 
@@ -83,4 +83,4 @@ While the visible foreground service is running, an in-process check requests a 
 | Persistent notification absent | Confirm forwarding and Keep Bus Relay running are ON; Android/MIUI can restrict foreground-service starts. |
 | New APK cannot replace old one | Check signing mismatch; preserve settings and queued events before uninstalling. |
 
-See [OPERATIONS_AND_LIMITATIONS.md](OPERATIONS_AND_LIMITATIONS.md) for the implementation and privacy limits.
+See [OPERATIONS_AND_LIMITATIONS.md](OPERATIONS_AND_LIMITATIONS.md) for the implementation and privacy limits, and [the v0.7 release verification and Redmi acceptance tests](V0_7_RELIABILITY_RELEASE.md) for the exact recovery test procedure.
