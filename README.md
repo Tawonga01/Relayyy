@@ -12,6 +12,7 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
 - [Webhook JSON contract and example](docs/WEBHOOK_JSON.md)
 - [Operation, privacy, limitations, and troubleshooting](docs/OPERATIONS_AND_LIMITATIONS.md)
 - [Development and field-test record](docs/PROJECT_RECORD.md)
+- [v0.7 release verification and self-repair acceptance tests](docs/V0_7_RELIABILITY_RELEASE.md)
 - [Claude Managed Agent + Slack Web API: reusable setup runbook](docs/CLAUDE_SLACK_AGENT_SETUP.md)
 
 ## Capabilities in v0.7
@@ -42,7 +43,7 @@ Bus Relay watches **Android notifications from WhatsApp**, selects notifications
    
    For v0.7, expect `versionCode=7` and `versionName=0.7.0`.
 3. In Bus Relay, tap **+ Add group** for each selected WhatsApp group, enter that group's **complete exact name** and its own **HTTPS webhook URL**, then tap **Save changes**. Forwarding ON requires at least one complete route; no route can be saved without its URL.
-4. Expand **Advanced settings**, grant **Notification Access**, and verify it reads **Granted**.
+4. Expand **Advanced settings** and grant **Notification Access**. The home screen should show **Listener connected** once Android binds the listener; granting access alone does not establish an active connection.
 5. Use **Send test** on each group card (synthetic payload only), then send several real messages to each selected group with WhatsApp in the background. Check that each appears at **only its configured destination**.
 
 If installation reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, consult the [installation guide](docs/INSTALL_AND_CONFIGURE.md) before uninstalling anything.
@@ -55,7 +56,7 @@ Android's Notification Access is **system-wide** even though Bus Relay filters m
 
 ## Build details
 
-The GitHub Actions workflow uses JDK 17, Android SDK 35, Gradle 8.9 / Android Gradle Plugin 8.7.3, and `assembleDebug`. The app targets SDK 34 and supports Android 8.0+ (minSdk 26). CI runs group-title matching tests before producing the debug APK.
+The GitHub Actions workflow uses JDK 17, Android SDK 35, Gradle 8.9 / Android Gradle Plugin 8.7.3, and `assembleDebug`. The app targets SDK 34 and supports Android 8.0+ (minSdk 26). CI runs group-title matching, Slack formatting, strict routing, retry-policy, and SQLite outbox isolation tests before producing the debug APK.
 
 Debug builds from different GitHub-hosted runners can have **different signing keys**, preventing in-place upgrades. A stable signing strategy is a future task; reinstalling removes local Bus Relay settings and the queue.
 
@@ -94,4 +95,6 @@ This release prioritizes **maintaining notification capture first, then repairin
 
 **Important limits:** A silent listener failure or Android/MIUI process restriction may delay recovery; scheduled work is not guaranteed to run at an exact time. An Android notification no longer active and never captured by Bus Relay generally cannot be reconstructed. If a webhook accepted a request but its HTTP 2xx acknowledgement was lost, replay may produce a duplicate; exactly-once delivery would require receiver-side deduplication.
 
-**Test status:** The release includes a pure-Java retry-policy test and existing group, Slack and routing tests, plus Android APK compilation in GitHub Actions. A green build is **not** evidence of successful full-day forwarding on the Redmi. Validate one webhook failure while another group continues, temporary loss of internet, recovery of queued events, and locked-screen forwarding. Do not uninstall v0.6 before saving the group destinations and checking the pending queue; uninstalling clears this local outbox and may lose unconfirmed messages.
+**Test status (December 4, 2026):** [v0.7 GitHub Actions build #35](https://github.com/Tawonga01/notification_for_bus_updates/actions/runs/47356829670) passed all included tests (group matching, Slack formatting, per-group routing, retry policy and SQLite queue ordering/isolation), compiled the Android APK, and published the artifact. A green build is **not** evidence of successful full-day forwarding on the Redmi. Validate one webhook failure while another group continues, temporary loss of internet, recovery of queued events, and locked-screen forwarding. Do not uninstall v0.6 before saving the group destinations and checking the pending queue; uninstalling clears this local outbox and may lose unconfirmed messages.
+
+**On-device acceptance criteria and failure-recovery behavior:** See the [v0.7 reliability release record](docs/V0_7_RELIABILITY_RELEASE.md). The release is **built and CI-verified, not yet validated for uninterrupted unattended operation**.
