@@ -1,4 +1,4 @@
-# Bus Relay v0.6 — operations, troubleshooting, privacy and limitations
+# Bus Relay v0.7 — operations, troubleshooting, privacy and limitations
 
 ## What the app actually forwards
 
@@ -15,6 +15,18 @@ Incoming regular WhatsApp Android notification (com.whatsapp)
 ```
 
 Bus Relay **does not read WhatsApp's chat database**. It observes only notification data exposed by Android. A notification may be omitted, truncated, merged, or removed before the app can inspect it. The listener is scoped to **regular WhatsApp** (`com.whatsapp`), not every messaging app or WhatsApp Business package.
+
+## v0.7 recovery and self-diagnosis
+
+- **Immediately on a notification:** Capture is queued to a single background executor; identifiable messages are written to SQLite before HTTPS delivery begins.
+- **After an HTTP failure:** The record remains pending with a stored retry deadline and HTTP status. Retries use exponential backoff; 429 honors a bounded Retry-After value. A permanently rejected webhook is retried at a slower interval rather than deleting the message.
+- **Across webhooks:** The oldest pending item for each webhook URL preserves ordering *within that destination*, but a failed webhook does not stop delivery to another URL.
+- **Every approximately 75 seconds while the foreground service stays alive:** The in-process watchdog requests notification-listener recovery or an active notification scan and checks pending messages; this cadence is best effort, not a guaranteed timer.
+- **At Android's inexact 15-minute recovery job:** The app requests listener recovery/rescan and wakes eligible queued sends. Android may defer this job, especially under MIUI battery management and Doze.
+- **After reboot:** Boot receiver restores the recovery schedule and attempts to wake delivery. Debug APK signing mismatch can still require a reinstall, which would erase the local queue.
+- **Status:** The home screen shows listener connected/reconnecting rather than treating Notification Access permission as proof of a live connection. Advanced shows the last recovery check and last successful HTTP acknowledgement.
+
+**Limits:** A listener disconnected without a callback cannot be repaired until the service or scheduled recovery executes; if the process is killed, its in-process 75-second watchdog cannot run. Android notification history does not offer a normal third-party app API for replaying already-removed WhatsApp notifications. Timeout after the server accepted a message can lead to duplicates on retry; downstream deduplication using event ID is advisable.
 
 ## Required per-group routing and compact UI (v0.6)
 
@@ -103,9 +115,9 @@ The strongest indicator of success is that **real, correctly attributed group up
 - The app's optional clearing of a delivered notification does **not** mark the WhatsApp message read. Leave clearing OFF until reliability and filtering are verified.
 - A Slack/MCP/Claude reader needs separate channel read authorization; the **Slack Incoming Webhook cannot read Slack history**.
 
-## v0.6 operational acceptance checklist
+## v0.7 operational acceptance checklist
 
-- [ ] Correct successful GitHub Actions artifact installed (`versionCode=6` / `0.6.0`).
+- [ ] Correct successful GitHub Actions artifact installed (`versionCode=7` / `0.7.0`).
 - [ ] Every selected WhatsApp group has its own required valid HTTPS URL; forwarding ON; unrelated conversations excluded.
 - [ ] Notification Access granted and actual WhatsApp notifications appearing on the phone.
 - [ ] **Keep Bus Relay running** ON; ongoing notification visible when Android permits foreground start.
@@ -118,4 +130,4 @@ The strongest indicator of success is that **real, correctly attributed group up
 - [ ] Reboot/restart recovery is checked without assuming exact JobScheduler timing.
 - [ ] A durable archive strategy exists if messages are needed for long-term analytics.
 
-**Important:** None of the acceptance items is automatically marked as passed merely because the corresponding v0.6 code was committed. See [PROJECT_RECORD.md](PROJECT_RECORD.md) for the timeline and [INSTALL_AND_CONFIGURE.md](INSTALL_AND_CONFIGURE.md) for safe upgrade instructions.
+**Important:** None of the acceptance items is automatically marked as passed merely because the corresponding v0.7 code was committed. See [PROJECT_RECORD.md](PROJECT_RECORD.md) for the timeline and [INSTALL_AND_CONFIGURE.md](INSTALL_AND_CONFIGURE.md) for safe upgrade instructions.
