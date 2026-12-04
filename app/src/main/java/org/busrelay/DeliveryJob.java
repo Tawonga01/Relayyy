@@ -109,19 +109,24 @@ public final class DeliveryJob extends JobService {
             }
 
             nextDue = db.nextDueAt();
-            if (!cancellation.get()) {
-                // Work items are wake-up signals only. The persisted database
-                // records are the actual messages being delivered.
-                JobWorkItem work;
-                while ((work = params.dequeueWork()) != null) {
-                    params.completeWork(work);
-                }
-            }
         } catch (RuntimeException ex) {
             RelayConfig.status(this, "Delivery worker interrupted; recovery scheduled");
             nextDue = System.currentTimeMillis() + 30_000;
         } finally {
-            if (!cancellation.get()) jobFinished(params, false);
+            if (!cancellation.get()) {
+                // JobWorkItem's dequeueWork() returning null automatically
+                // tells Android this job has finished when work is complete.
+                // Do NOT additionally call jobFinished(): that races enqueue()
+                // and can discard work arriving during the finish transition.
+                try {
+                    JobWorkItem work;
+                    while ((work = params.dequeueWork()) != null) {
+                        params.completeWork(work);
+                    }
+                } catch (RuntimeException ignored) {
+                    DeliveryRetryJob.schedule(this, System.currentTimeMillis() + 30_000);
+                }
+            }
             if (nextDue >= 0 && RelayConfig.enabled(this)) {
                 DeliveryRetryJob.schedule(this,
                     Math.max(System.currentTimeMillis() + 1_000, nextDue));
