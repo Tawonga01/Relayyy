@@ -5,7 +5,7 @@
 ```text
 Incoming regular WhatsApp Android notification (com.whatsapp)
   -> Android NotificationListenerService
-  -> Explicit allowlist: selected WhatsApp group, one exact name per line
+  -> Explicit allowlist: exact selected group names in saved group/webhook route entries
   -> Per-message extraction from notification extras
   -> Exact group name selects ONE explicitly assigned HTTPS endpoint
   -> SQLite pending outbox pins the destination URL + event-ID deduplication
@@ -40,7 +40,7 @@ Each route is configured in a group Add/Edit dialog with exactly **one complete 
 - **Send test** on a group card posts an explicitly marked synthetic event directly to that group's configured URL. It does **not** test WhatsApp notification access or matching.
 - The global forwarding switch controls whether any selected group notifications are captured. The v0.5 recovery and keep-alive mechanisms remain in place.
 
-This source implementation still needs an Android build, installed-device validation, multi-webhook routing tests, and long-running tests on the Redmi.
+The v0.7 APK build and automated group-routing/queue-isolation tests passed in [GitHub Actions build #35](https://github.com/Tawonga01/notification_for_bus_updates/actions/runs/47356829670). Real multi-webhook routing, installation, and long-running unattended tests on the Redmi remain unverified.
 
 ## Background reliability and recovery (v0.5)
 
@@ -68,7 +68,7 @@ The strongest indicator of success is that **real, correctly attributed group up
 
 ## Selected-group matching and extraction
 
-- Allowed group names are configured one per line and compared case-insensitively against WhatsApp notification **conversation-title** metadata, including a supported count suffix; optional fallback tries supported notification-title variants.
+- Allowed group names are saved as **one full name per individual group/webhook route**, then compared case-insensitively against WhatsApp notification **conversation-title** metadata, including a supported count suffix; optional fallback tries supported notification-title variants.
 - The app does **not** use substring matching against message bodies, because that could forward unrelated private conversations.
 - If a notification explicitly names a different conversation, it is not silently routed to a selected group.
 - WhatsApp cross-chat **group summaries are not forwarded as if they were a selected group**. Instead, the listener scans individual active children and accepts only those with sufficiently identifiable group metadata.
@@ -79,7 +79,7 @@ The strongest indicator of success is that **real, correctly attributed group up
 ## Local queue, sending and destinations
 
 - Captured messages are saved as original JSON and a **pinned per-group webhook destination** in the app-private SQLite outbox on the Redmi. This is a delivery queue, **not a permanent analytics database**.
-- `DeliveryJob` sends HTTPS POSTs when Android schedules the job. A 2xx response counts as success; failures remain queued for retry with JobScheduler backoff. Event IDs in the sent set help suppress duplicates for approximately seven days. This is **best effort**, not exactly-once delivery.
+- `DeliveryJob` attempts HTTPS POSTs when Android runs the enqueued job. Only a 2xx response removes the event from the outbox. v0.7 stores retry time, attempt count and HTTP status in SQLite and uses `DeliveryRetryJob` plus recovery checks to wake eligible messages. Each destination can progress independently. Event IDs in the sent set help suppress repeats for approximately seven days; an unacknowledged request accepted by a webhook may still be retried and duplicated. This is **best effort**, not exactly-once delivery.
 - For `hooks.slack.com` and `hooks.slack-gov.com`, Bus Relay formats a human-readable Slack message containing group, sender when available, message time, `time_source`, capture time, extraction mode, event ID, message text, and the **complete original JSON** between recognizable markers.
 - For other HTTPS destinations, the app sends the **unmodified original JSON**, as detailed in [WEBHOOK_JSON.md](WEBHOOK_JSON.md).
 - The per-group **Send test** action calls that group's HTTPS destination directly and does not enqueue a real WhatsApp notification. Do not use it as a test of notification capture.
@@ -90,7 +90,7 @@ The strongest indicator of success is that **real, correctly attributed group up
 | Symptom | Implication and action |
 |---|---|
 | Dummy reaches Slack, but actual group messages do not | HTTPS POST works; verify that Android creates real WhatsApp notifications, correct exact group name, forwarding enabled, listener access, title fallback and incoming child-notification layout. No reason to change the webhook just because a dummy succeeds. |
-| App delivered for hours and then silently stopped | v0.5 attempts automatic rebind, scans active child notifications and uses the periodic recovery job. Keep the ongoing service enabled; verify sustained operation with real group messages. An Android/MIUI interruption remains possible. |
+| App delivered for hours and then silently stopped | v0.7 attempts listener rebind and active-notification scans, an approximately 75-second in-process service check when running, and an inexact periodic recovery job. Check listener connected/reconnecting, pending sends, last confirmed delivery and last recovery check. Sustained operation on Redmi remains unverified. |
 | Notification permission says Granted, but no real updates arrive | **Granted is permission status, not proof of an active listener**. The listener may be disconnected, or WhatsApp may present unmatched/summarized notifications. |
 | Save refuses an incomplete group | Enter one unique complete WhatsApp group name and an HTTPS webhook URL in that group's dialog. An actual embedded newline is invalid. |
 | Messages go to the wrong webhook | Check the destination assigned to each group. Already-queued events keep their original endpoint even if group settings change. |
@@ -130,4 +130,4 @@ The strongest indicator of success is that **real, correctly attributed group up
 - [ ] Reboot/restart recovery is checked without assuming exact JobScheduler timing.
 - [ ] A durable archive strategy exists if messages are needed for long-term analytics.
 
-**Important:** None of the acceptance items is automatically marked as passed merely because the corresponding v0.7 code was committed. See [PROJECT_RECORD.md](PROJECT_RECORD.md) for the timeline and [INSTALL_AND_CONFIGURE.md](INSTALL_AND_CONFIGURE.md) for safe upgrade instructions.
+**Verification:** [CI build #35](https://github.com/Tawonga01/notification_for_bus_updates/actions/runs/47356829670) passed the automated group/Slack/routing/retry/SQLite tests and Android APK compilation. None of the **on-device** acceptance items is automatically passed by CI. See [the v0.7 reliability release record](V0_7_RELIABILITY_RELEASE.md) for failure scenarios, [PROJECT_RECORD.md](PROJECT_RECORD.md) for the timeline, and [INSTALL_AND_CONFIGURE.md](INSTALL_AND_CONFIGURE.md) for safe upgrade instructions.
