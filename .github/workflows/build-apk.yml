@@ -62,6 +62,14 @@ jobs:
             tests/GroupRouteRulesTest.java
           java -cp /tmp/busrelay-routing-tests org.busrelay.GroupRouteRulesTest
 
+      - name: Test durable delivery retry policy
+        run: |
+          mkdir -p /tmp/busrelay-retry-tests
+          javac -d /tmp/busrelay-retry-tests \
+            app/src/main/java/org/busrelay/DeliveryRetryPolicy.java \
+            tests/DeliveryRetryPolicyTest.java
+          java -cp /tmp/busrelay-retry-tests org.busrelay.DeliveryRetryPolicyTest
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
