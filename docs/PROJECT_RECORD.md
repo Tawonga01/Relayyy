@@ -1,4 +1,4 @@
-# Bus Relay — project record (updated November 20, 2026)
+# Bus Relay — project record (updated December 4, 2026)
 
 ## Purpose and environment
 
@@ -29,7 +29,7 @@ Bus Relay is a standalone Java Android app (`org.busrelay`) that forwards notifi
 | v0.6.0 (November 20) | Compact single-screen UI with group list, Add/Edit dialog and collapsed Advanced settings. Each selected WhatsApp group must have one explicitly assigned valid HTTPS webhook URL before saving; no catch-all destination. Each card has a synthetic Send test. Outbox schema upgraded to retain the selected endpoint with each pending event, preventing queued messages from being rerouted by later configuration edits. Migrated groups display the former common URL for review; new routes require explicit entry. |
 | v0.6 verification | GitHub Actions compilation and JVM routing tests passed. Actual multi-webhook routing on the Redmi and full-day uptime were not verified. |
 | v0.7.0 (December 4) | Reliability-only update: move listener capture/scans to a background executor; use enqueued JobScheduler wakeups to avoid replacing active sending jobs; persist per-message retry time/status in SQLite; allow independent progress for different webhook endpoints; honor Slack 429 Retry-After with paced sends; add a persisted retry job and a 75-second in-process foreground watchdog alongside the 15-minute inexact periodic recovery job; show real listener connection and last confirmed delivery on the home screen. |
-| v0.7 verification | Source features are implemented. JVM retry-policy tests and Android build CI provide partial checks, but Redmi uptime, reconnection behavior and end-to-end recovery require field verification. |
+| v0.7 verification (December 4) | **GitHub Actions build #35 passed**, including Android APK compilation/artifact publication, existing group/Slack/routing tests, new retry-policy test and SQLite queue ordering/webhook isolation test. **No full-day Redmi test has been completed**, and end-to-end failure recovery remains unverified on device. |
 
 ## v0.5 reliability and v0.6 routing implementation
 
@@ -42,6 +42,10 @@ v0.6 keeps the v0.5 recovery machinery but restructures routing. New messages ar
 **These are best-effort recovery mechanisms, not a promise of continuous delivery.** Notifications that WhatsApp never posted, that Android no longer holds, or that lack an unambiguous selected-group identity cannot be reconstructed from the WhatsApp database.
 
 ## Repository references
+
+- [v0.7 release and reliability acceptance tests](V0_7_RELIABILITY_RELEASE.md)
+- [v0.7 merged release commit](https://github.com/Tawonga01/notification_for_bus_updates/commit/0d6ad87528e9a1f27642b408c52200e8b2057896)
+- [v0.7 successful GitHub Actions build #35](https://github.com/Tawonga01/notification_for_bus_updates/actions/runs/47356829670)
 
 - [GitHub Actions — Build Bus Relay APK](https://github.com/Tawonga01/notification_for_bus_updates/actions/workflows/build-apk.yml)
 - [v0.2 milestone](https://github.com/Tawonga01/notification_for_bus_updates/commit/3cae87616bad9255b883ccc1842f78fa0f5932a9)
