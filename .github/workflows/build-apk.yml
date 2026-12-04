@@ -72,6 +72,9 @@ jobs:
             tests/DeliveryRetryPolicyTest.java
           java -cp /tmp/busrelay-retry-tests org.busrelay.DeliveryRetryPolicyTest
 
+      - name: Test SQLite queue ordering and webhook isolation
+        run: python3 tests/test_outbox_sql.py
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
