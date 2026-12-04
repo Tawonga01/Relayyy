@@ -19,10 +19,10 @@ def sql_value(expr, head=""):
     return "".join(json.loads(token) if token != "HEAD_ONLY" else head for token in parts)
 
 
-head = re.search(r"private static final String HEAD_ONLY = (.*?);", source, re.S)
+head = re.search(r"private static final String HEAD_ONLY\s*=\s*(.*?);", source, re.S)
 assert head, "HEAD_ONLY expression missing"
 head_sql = sql_value(head.group(1))
-expressions = re.findall(r"\bString sql = (.*?);", source, re.S)
+expressions = re.findall(r"\bString sql\s*=\s*(.*?);", source, re.S)
 assert len(expressions) == 2, "Expected ready and next-due SQL expressions"
 ready_sql, next_due_sql = [sql_value(expr, head_sql) for expr in expressions]
 
