@@ -8,23 +8,34 @@ import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class BusNotificationListener extends NotificationListenerService {
     private static volatile BusNotificationListener connected;
+    // Keep callbacks fast. Serialize live capture and recovery scans so one
+    // notification update cannot race its own retry scan.
+    private static final ExecutorService CAPTURE_WORKER =
+        Executors.newSingleThreadExecutor();
+
+    static boolean isConnected() { return connected != null; }
 
     @Override public void onListenerConnected() {
         connected = this;
         RelayConfig.status(this, "Notification listener connected");
+        RelayConfig.prefs(this).edit()
+            .putLong("last_listener_connected_at", System.currentTimeMillis()).apply();
         ListenerRecoveryJob.schedule(this);
-        // On a recovered connection, collect group notifications still visible
-        // in Android. The outbox deduplicates records already forwarded.
         scanActiveNotifications();
-        try (OutboxDb db = new OutboxDb(getApplicationContext())) {
-            if (db.count() > 0) DeliveryJob.schedule(this);
-        } catch (RuntimeException ignored) { }
+        CAPTURE_WORKER.execute(() -> {
+            try (OutboxDb db = new OutboxDb(getApplicationContext())) {
+                if (db.count() > 0) DeliveryJob.schedule(this);
+            } catch (RuntimeException ignored) { }
+        });
     }
     @Override public void onListenerDisconnected() {
         if (connected == this) connected = null;
+        RelayConfig.status(this, "Notification listener disconnected; reconnecting");
         // Android explicitly permits requestRebind() from this callback.
         requestRecovery(this);
     }
@@ -46,19 +57,29 @@ public final class BusNotificationListener extends NotificationListenerService {
     }
 
     private void scanActiveNotifications() {
-        if (!RelayConfig.enabled(this)) return;
+        CAPTURE_WORKER.execute(this::scanActiveNow);
+    }
+
+    private void scanActiveNow() {
+        if (connected != this || !RelayConfig.enabled(this)) return;
         List<String> groups = RelayConfig.groups(this);
         if (groups.isEmpty()) return;
         try {
             StatusBarNotification[] active = getActiveNotifications();
-            if (active == null) return;
+            if (active == null) {
+                if (connected == this) connected = null;
+                requestRecovery(this);
+                return;
+            }
+            RelayConfig.prefs(this).edit()
+                .putLong("last_notification_scan_at", System.currentTimeMillis()).apply();
             for (StatusBarNotification sbn : active) {
                 if (!NotificationReader.eligibleChild(sbn)) continue;
                 try { captureMatching(sbn, groups, true); }
-                catch (RuntimeException ignored) { /* Keep scanning other notifications. */ }
+                catch (RuntimeException ignored) { /* Continue with other children. */ }
             }
         } catch (RuntimeException ignored) {
-            // Missing or disconnected Android notification access.
+            // The binder may be disconnected despite a stale in-process reference.
             if (connected == this) connected = null;
             requestRecovery(this);
         }
@@ -70,23 +91,21 @@ public final class BusNotificationListener extends NotificationListenerService {
 
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         if (!NotificationReader.isWhatsApp(sbn)) return;
-        try {
-            RelayConfig.bump(this, "whatsapp_events");
-            if (!RelayConfig.enabled(this) || sbn.getNotification() == null) return;
-            List<String> groups = RelayConfig.groups(this);
-            if (groups.isEmpty()) return;
-
-            captureMatching(sbn, groups, false);
-            if ((sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
-                // Cross-chat summaries are not forwarded. Only scan individual
-                // child notifications whose group identity can be verified.
-                scanActiveNotifications();
+        // Never block Android's notification callback on disk or network work.
+        CAPTURE_WORKER.execute(() -> {
+            try {
+                RelayConfig.bump(this, "whatsapp_events");
+                if (!RelayConfig.enabled(this) || sbn.getNotification() == null) return;
+                List<String> groups = RelayConfig.groups(this);
+                if (groups.isEmpty()) return;
+                captureMatching(sbn, groups, false);
+                if ((sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+                    scanActiveNow();
+                }
+            } catch (RuntimeException ex) {
+                RelayConfig.status(this, "One WhatsApp notification could not be processed");
             }
-        } catch (RuntimeException ex) {
-            // One malformed WhatsApp notification must never take down the
-            // listener and prevent subsequent bus updates.
-            RelayConfig.status(this, "One WhatsApp notification could not be processed");
-        }
+        });
     }
 
     private static String notificationTitle(StatusBarNotification sbn) {
@@ -120,6 +139,8 @@ public final class BusNotificationListener extends NotificationListenerService {
             }
         } finally { db.close(); }
         if (inserted > 0) {
+            RelayConfig.prefs(this).edit()
+                .putLong("last_captured_at", System.currentTimeMillis()).apply();
             for (int i = 0; i < inserted; i++) RelayConfig.bump(this, "captured_messages");
             RelayConfig.status(this, "Queued " + inserted + " new message(s) from " + group);
             DeliveryJob.schedule(this);
